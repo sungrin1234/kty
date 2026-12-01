@@ -518,25 +518,6 @@ body {
   position: relative;
 }
 
-.panel-card::after,
-.summary-card::after,
-.top5-card::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  opacity: 0;
-  background: radial-gradient(320px circle at var(--mx, 50%) var(--my, 50%), rgba(22, 101, 52, 0.09), transparent 65%);
-  transition: opacity 0.25s ease;
-}
-
-.panel-card:hover::after,
-.summary-card:hover::after,
-.top5-card:hover::after {
-  opacity: 1;
-}
-
 .panel-card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -866,9 +847,9 @@ body {
 }
 
 .summary-card:hover {
-  transform: translateY(-5px) scale(1.01);
+  transform: translateY(-3px);
   box-shadow: var(--shadow-md);
-  border-color: rgba(22, 101, 52, 0.28);
+  border-color: rgba(22, 101, 52, 0.35);
 }
 
 .summary-card.is-kor {
@@ -1086,9 +1067,9 @@ body {
 }
 
 .top5-card:hover {
-  transform: translateY(-5px) scale(1.015);
+  transform: translateY(-3px);
   box-shadow: var(--shadow-md);
-  border-color: rgba(22, 101, 52, 0.3);
+  border-color: rgba(22, 101, 52, 0.35);
 }
 
 .top5-card.rank-1 {

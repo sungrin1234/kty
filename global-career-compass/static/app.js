@@ -100,15 +100,6 @@ function setupDynamicCompassAndGlow() {
       });
     }
   }
-
-  // 카드 마우스 스포트라이트 글로우
-  document.addEventListener("mousemove", (e) => {
-    const card = e.target.closest(".panel-card, .summary-card, .top5-card");
-    if (!card) return;
-    const rect = card.getBoundingClientRect();
-    card.style.setProperty("--mx", `${e.clientX - rect.left}px`);
-    card.style.setProperty("--my", `${e.clientY - rect.top}px`);
-  });
 }
 
 function spinCompassOnAction() {
