@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>글로벌 커리어 나침반 | Global Career Compass</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="container header-inner">
+      <div>
+        <h1>🧭 글로벌 커리어 나침반 <span class="subtitle">Global Career Compass</span></h1>
+        <p class="header-desc">OECD 통계 원자료 기반 청년 취업·실질임금·고용안정성 비교 대시보드 (한국 기준)</p>
+      </div>
+      <div class="header-actions">
+        <span id="statusBadge" class="status-badge">데이터 로딩 중...</span>
+        <button type="button" id="btnToggleLog" class="btn-link btn-log-toggle">데이터 추적 로그</button>
+        <a href="/data-test" class="btn-link" target="_blank">원자료 검증</a>
+      </div>
+    </div>
+  </header>
+
+  <nav class="tab-nav">
+    <div class="container tab-buttons">
+      <button class="tab-btn active" data-tab="tab-compare">1. 한국 vs 주요국 비교</button>
+      <button class="tab-btn" data-tab="tab-rankings">2. OECD 전체 순위 탐색</button>
+      <button class="tab-btn" data-tab="tab-recommend">3. 내 성향 맞춤 국가 추천</button>
+    </div>
+  </nav>
+
+  <main class="container main-content">
+    <!-- ==================== 탭 1: 한국 vs 주요국 종합 비교 ==================== -->
+    <section id="tab-compare" class="tab-panel active">
+      <div class="panel-card">
+        <div class="panel-header">
+          <div>
+            <h2>한국(KOR) 기준 주요국 핵심 지표 비교</h2>
+            <p class="muted">비교하고 싶은 OECD 국가를 선택하면 한국 대비 격차와 시각화 차트를 바로 확인할 수 있습니다.</p>
+          </div>
+          <div class="preset-actions">
+            <label class="checkbox-inline" title="체크하면 4대 지표(취업률·실업률·실질임금·임시직비중)가 모두 있는 국가만 표시합니다">
+              <input type="checkbox" id="filterCompleteCompare" />
+              데이터 모두 있는 국가만 보기
+            </label>
+            <button type="button" id="btnPresetWH" class="btn-secondary">워홀 주요 5개국 선택</button>
+            <button type="button" id="btnRunCompare" class="btn-primary">비교 실행</button>
+          </div>
+        </div>
+
+        <div id="countrySelector" class="country-chips">
+          <!-- app.js에서 국가 선택 체크박스 렌더링 -->
+        </div>
+      </div>
+
+      <div id="compareProcessBox" class="process-box"></div>
+
+      <div id="compareSummaryCards" class="cards-grid">
+        <!-- 한국 대비 비교 요약 카드 -->
+      </div>
+
+      <div class="charts-grid">
+        <div class="panel-card">
+          <h3>취업률 · 실업률 · 임시직 비중 비교 (%)</h3>
+          <div class="chart-wrap">
+            <canvas id="compareRatesChart"></canvas>
+          </div>
+        </div>
+        <div class="panel-card">
+          <h3>PPP 기준 연간 실질 최저임금 (USD)</h3>
+          <div class="chart-wrap">
+            <canvas id="compareWageChart"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 탭 2: 영역별 심층 순위 & 국가 탐색기 ==================== -->
+    <section id="tab-rankings" class="tab-panel">
+      <div class="panel-card">
+        <div class="panel-header">
+          <div>
+            <h2>OECD 전체 회원국 지표별 순위 탐색</h2>
+            <p class="muted">지표를 선택하여 전체 OECD 국가 순위와 워홀/해외취업 주요 타겟 국가를 한눈에 비교하세요.</p>
+          </div>
+          <div class="filter-controls">
+            <select id="rankingMetricSelect" class="select-input">
+              <option value="real_wage_ppp">PPP 실질 최저임금 높은 순</option>
+              <option value="employment_rate">청년 취업 비중 높은 순</option>
+              <option value="unemployment_rate">청년 실업률 낮은 순</option>
+              <option value="temp_employment_rate">청년 임시직 비중 낮은 순</option>
+            </select>
+            <label class="checkbox-inline">
+              <input type="checkbox" id="filterWhOnly" />
+              워홀/해외취업 주요국만 보기
+            </label>
+            <label class="checkbox-inline" title="체크하면 4대 지표가 모두 있는 국가끼리만 순위를 비교합니다">
+              <input type="checkbox" id="filterCompleteRankings" />
+              데이터 모두 있는 국가만 비교
+            </label>
+          </div>
+        </div>
+
+        <div id="rankingProcessBox" class="process-box"></div>
+
+        <div class="chart-wrap chart-tall">
+          <canvas id="rankingBarChart"></canvas>
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <h3>전체 국가 비교 테이블</h3>
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>순위</th>
+                <th>국가</th>
+                <th>청년 취업 비중 (%)</th>
+                <th>청년 실업률 (%)</th>
+                <th>PPP 실질 최저임금 (USD)</th>
+                <th>청년 임시직 비중 (%)</th>
+              </tr>
+            </thead>
+            <tbody id="rankingTableBody">
+              <!-- app.js에서 렌더링 -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 탭 3: 내 성향 기반 최적 국가 추천기 ==================== -->
+    <section id="tab-recommend" class="tab-panel">
+      <div class="panel-card">
+        <div class="panel-header">
+          <div>
+            <h2>내 커리어 성향 기반 최적 OECD 국가 추천</h2>
+            <p class="muted">중요하게 생각하는 3가지 요소의 비중(가중치)을 조절하면 Python 백엔드가 정규화 점수를 계산해 TOP 5 국가를 추천합니다.</p>
+          </div>
+          <button type="button" id="btnRunRecommend" class="btn-primary">맞춤 추천 계산</button>
+        </div>
+
+        <div class="sliders-grid">
+          <div class="slider-box">
+            <div class="slider-label">
+              <span>1. 취업 문턱 낮음 (고용·실업 여건)</span>
+              <strong id="valWeightJobs">40</strong>
+            </div>
+            <input type="range" id="weightJobs" min="0" max="100" value="40" />
+            <small class="muted">청년 취업 비중이 높고 실업률이 낮을수록 높은 점수</small>
+          </div>
+
+          <div class="slider-box">
+            <div class="slider-label">
+              <span>2. 물가 대비 실질 임금 (PPP)</span>
+              <strong id="valWeightWage">40</strong>
+            </div>
+            <input type="range" id="weightWage" min="0" max="100" value="40" />
+            <small class="muted">구매력평가(PPP) 기준 실질 최저임금이 높을수록 높은 점수</small>
+          </div>
+
+          <div class="slider-box">
+            <div class="slider-label">
+              <span>3. 고용 안정성 (정규직 비중)</span>
+              <strong id="valWeightStability">20</strong>
+            </div>
+            <input type="range" id="weightStability" min="0" max="100" value="20" />
+            <small class="muted">청년 임시직 비중이 낮을수록 높은 점수</small>
+          </div>
+        </div>
+      </div>
+
+      <div id="recommendProcessBox" class="process-box"></div>
+
+      <div id="recommendTop5Cards" class="top5-grid">
+        <!-- 추천 TOP 5 카드 -->
+      </div>
+
+      <div class="panel-card">
+        <h3>추천 TOP 5 종합 점수 비교</h3>
+        <div class="chart-wrap">
+          <canvas id="recommendChart"></canvas>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 원자료 근거 확인 모달 -->
+  <div id="rawModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div class="modal-header">
+        <div>
+          <h3 id="rawModalTitle">원자료 출처 확인</h3>
+          <p id="rawModalSubtitle" class="muted">data/ 폴더 CSV 원자료에서 추출한 실제 원본 행입니다.</p>
+        </div>
+        <button type="button" id="btnCloseRawModal" class="btn-secondary">닫기 ✕</button>
+      </div>
+      <div id="rawModalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <aside id="logDrawer" class="log-drawer">
+    <div class="log-drawer-header">
+      <div>
+        <strong>🔍 실시간 데이터 탐색 &amp; 계산 로그</strong>
+        <span class="log-hint">원자료 CSV에서 어떤 필터·연도·계산식으로 수치를 찾았는지 실시간으로 확인합니다.</span>
+      </div>
+      <div class="log-drawer-actions">
+        <button type="button" id="btnRefreshLogs" class="btn-log-sm">새로고침</button>
+        <button type="button" id="btnClearLogs" class="btn-log-sm">지우기</button>
+        <button type="button" id="btnCloseLogs" class="btn-log-sm">접기 ▾</button>
+      </div>
+    </div>
+    <div id="logStream" class="log-stream"></div>
+  </aside>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
