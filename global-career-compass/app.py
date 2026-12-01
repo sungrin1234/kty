@@ -13,6 +13,7 @@ from data_loader import (
     get_rankings,
     get_sector_analysis,
     load_all_countries,
+    recommend_by_survey,
     recommend_countries,
 )
 
@@ -245,6 +246,27 @@ def api_trends():
         return jsonify(result), 200
     except Exception as exc:
         logger.error("[ERROR] POST /api/trends 실패: %s\n%s", exc, traceback.format_exc())
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/api/recommend-survey", methods=["POST"])
+def api_recommend_survey():
+    body = request.get_json(silent=True) or {}
+    answers = body.get("answers", {})
+    logger.info("[REQUEST] POST /api/recommend-survey answers=%s", answers)
+
+    if not isinstance(answers, dict):
+        return jsonify({"error": "'answers'는 객체 형태여야 합니다."}), 400
+
+    try:
+        result = recommend_by_survey(answers=answers, top_n=5, data_dir=os.getenv("DATA_DIR", "data"))
+        logger.info(
+            "[RESPONSE] POST /api/recommend-survey status=200 (top1=%s)",
+            result["top_countries"][0]["code"] if result["top_countries"] else "-",
+        )
+        return jsonify(result), 200
+    except Exception as exc:
+        logger.error("[ERROR] POST /api/recommend-survey 실패: %s\n%s", exc, traceback.format_exc())
         return jsonify({"error": str(exc)}), 500
 
 

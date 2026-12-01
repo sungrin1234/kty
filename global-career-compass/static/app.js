@@ -339,6 +339,21 @@ function setupControls() {
     btnScoreFormula.addEventListener("click", openScoreFormulaModal);
   }
 
+  const btnToggleMode = document.getElementById("btnToggleRecommendMode");
+  if (btnToggleMode) {
+    btnToggleMode.addEventListener("click", toggleRecommendMode);
+  }
+
+  const btnSurveyPrev = document.getElementById("btnSurveyPrev");
+  if (btnSurveyPrev) {
+    btnSurveyPrev.addEventListener("click", () => {
+      if (surveyState.step > 0) {
+        surveyState.step -= 1;
+        renderSurveyStep();
+      }
+    });
+  }
+
   const btnToggleLog = document.getElementById("btnToggleLog");
   const btnCloseLogs = document.getElementById("btnCloseLogs");
   const btnClearLogs = document.getElementById("btnClearLogs");
@@ -649,6 +664,242 @@ async function loadTrends(codes) {
   }
 }
 
+const SURVEY_QUESTIONS = [
+  {
+    key: "goal",
+    title: "Q1. 이번 해외 도전에서 가장 중요한 목표는 무엇인가요?",
+    options: [
+      { value: "wage", title: "💰 돈·저축 우선", desc: "현지 물가 대비 넉넉하게 벌고 저축하고 싶어요" },
+      { value: "jobs", title: "🚪 빠른 취업 우선", desc: "일자리 구하기 쉽고 경쟁이 덜한 곳이 좋아요" },
+      { value: "stability", title: "🛡️ 안정성 우선", desc: "단기직보다 정규직 비율이 높은 탄탄한 곳이 좋아요" },
+      { value: "balance", title: "⚖️ 균형 잡힌 밸런스", desc: "임금·취업·안정성이 고루 좋은 나라가 좋아요" },
+    ],
+  },
+  {
+    key: "sector",
+    title: "Q2. 어떤 분야의 일자리를 주로 찾고 계신가요?",
+    options: [
+      { value: "hospitality", title: "🍽️ 카페·호텔·리테일", desc: "워킹홀리데이 인기 서비스·음식·도소매 업종" },
+      { value: "tech", title: "💻 IT·전문기술직", desc: "정보통신(IT), 엔지니어링, 전문·과학·기술 분야" },
+      { value: "industry", title: "🏭 제조·건설·현장직", desc: "제조업, 건설, 기술 현장 일자리" },
+      { value: "agri", title: "🌾 농림어업·자연", desc: "농장·자연 환경 (워홀 세컨드 비자 등)" },
+      { value: "any", title: "🌐 분야 상관없음", desc: "특정 업종 없이 전반적인 국가 조건으로 비교" },
+    ],
+  },
+  {
+    key: "age",
+    title: "Q3. 현재 본인의 연령대는 어디에 해당하나요?",
+    options: [
+      { value: "20-24", title: "🌱 20 ~ 24세", desc: "워킹홀리데이 · 사회초년생 기준 산업 데이터 반영" },
+      { value: "25-29", title: "🚀 25 ~ 29세", desc: "경력직 · 본격 해외취업 기준 산업 데이터 반영" },
+    ],
+  },
+  {
+    key: "temp_pref",
+    title: "Q4. 단기 계약직·아르바이트 비중이 높은 환경은 어떤가요?",
+    options: [
+      { value: "flexible", title: "⚡ 단기라도 빠른 취업 OK", desc: "계약직·단기 일자리라도 쉽게 구할 수 있으면 좋아요" },
+      { value: "stable", title: "🏢 정규직 위주의 안정적 환경", desc: "장기 정착을 위해 정규직 비율이 높은 곳을 원해요" },
+    ],
+  },
+  {
+    key: "scope",
+    title: "Q5. 어떤 범위의 국가들 중에서 추천받을까요?",
+    options: [
+      { value: "wh", title: "🌏 워홀·해외취업 주요국 위주", desc: "호주·캐나다·일본·독일·영국·미국 등 주요 9개국(+한국)" },
+      { value: "all", title: "🗺️ 전체 OECD 회원국 (28개국)", desc: "유럽·미주·아시아 전체 OECD 국가에서 숨은 1위 찾기" },
+    ],
+  },
+];
+
+const surveyState = {
+  step: 0,
+  mode: "survey", // "survey" | "slider"
+  answers: {},
+};
+
+function setRecommendResultVisible(visible) {
+  const cards = document.getElementById("recommendTop5Cards");
+  const chartCard = document.getElementById("recommendChartCard");
+  if (cards) cards.classList.toggle("hidden", !visible);
+  if (chartCard) chartCard.classList.toggle("hidden", !visible);
+}
+
+function renderSurveyStep() {
+  const wizard = document.getElementById("surveyWizard");
+  const resultBox = document.getElementById("surveyResultBox");
+  const titleEl = document.getElementById("surveyQuestionTitle");
+  const gridEl = document.getElementById("surveyOptionsGrid");
+  const labelEl = document.getElementById("surveyStepLabel");
+  const pctEl = document.getElementById("surveyStepPercent");
+  const fillEl = document.getElementById("surveyProgressFill");
+  const prevBtn = document.getElementById("btnSurveyPrev");
+  if (!wizard || !titleEl || !gridEl) return;
+
+  wizard.classList.remove("hidden");
+  if (resultBox) resultBox.classList.add("hidden");
+  setRecommendResultVisible(false);
+
+  const q = SURVEY_QUESTIONS[surveyState.step];
+  const total = SURVEY_QUESTIONS.length;
+  const pct = Math.round(((surveyState.step + 1) / total) * 100);
+
+  if (labelEl) labelEl.textContent = `질문 ${surveyState.step + 1} / ${total}`;
+  if (pctEl) pctEl.textContent = `${pct}%`;
+  if (fillEl) fillEl.style.width = `${pct}%`;
+  if (prevBtn) prevBtn.disabled = surveyState.step === 0;
+
+  titleEl.textContent = q.title;
+  const currentVal = surveyState.answers[q.key];
+  const isOdd = q.options.length % 2 === 1;
+
+  gridEl.innerHTML = q.options
+    .map(
+      (opt, idx) => {
+        const spanCls = isOdd && idx === q.options.length - 1 ? "span-full" : "";
+        return `
+      <button type="button" class="survey-option-card ${spanCls} ${currentVal === opt.value ? "selected" : ""}" style="--stagger:${idx}" data-survey-val="${opt.value}">
+        <span class="survey-opt-title">${opt.title}</span>
+        <span class="survey-opt-desc">${opt.desc}</span>
+      </button>
+    `;
+      }
+    )
+    .join("");
+
+  gridEl.querySelectorAll(".survey-option-card").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      surveyState.answers[q.key] = btn.dataset.surveyVal;
+      if (surveyState.step < total - 1) {
+        surveyState.step += 1;
+        renderSurveyStep();
+      } else {
+        submitSurveyRecommend();
+      }
+    });
+  });
+}
+
+function launchResultConfetti() {
+  const colors = ["#166534", "#0f766e", "#eab308", "#d97706", "#10b981"];
+  const cx = window.innerWidth / 2;
+  const cy = window.innerHeight * 0.36;
+
+  for (let i = 0; i < 42; i++) {
+    const piece = document.createElement("span");
+    piece.className = "confetti-piece";
+    const angle = (Math.PI * 2 * i) / 42 + (Math.random() - 0.5) * 0.4;
+    const dist = 120 + Math.random() * 240;
+    piece.style.left = `${cx}px`;
+    piece.style.top = `${cy}px`;
+    piece.style.background = colors[i % colors.length];
+    piece.style.setProperty("--tx", `${Math.cos(angle) * dist}px`);
+    piece.style.setProperty("--ty", `${Math.sin(angle) * dist + 80}px`);
+    piece.style.setProperty("--rot", `${Math.floor(Math.random() * 540 - 270)}deg`);
+    document.body.appendChild(piece);
+    setTimeout(() => piece.remove(), 1200);
+  }
+}
+
+async function submitSurveyRecommend() {
+  const wizard = document.getElementById("surveyWizard");
+  const analyzing = document.getElementById("surveyAnalyzingBox");
+  const resultBox = document.getElementById("surveyResultBox");
+
+  if (wizard) wizard.classList.add("hidden");
+  if (resultBox) resultBox.classList.add("hidden");
+  if (analyzing) analyzing.classList.remove("hidden");
+
+  try {
+    const [res] = await Promise.all([
+      fetch("/api/recommend-survey", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ answers: surveyState.answers }),
+      }),
+      new Promise((resolve) => setTimeout(resolve, 650)),
+    ]);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+
+    const bannerEl = document.getElementById("surveyPersonaBanner");
+    const spotEl = document.getElementById("surveyTop1Spotlight");
+
+    if (analyzing) analyzing.classList.add("hidden");
+    if (resultBox) resultBox.classList.remove("hidden");
+
+    if (bannerEl && data.persona) {
+      bannerEl.innerHTML = `
+        <div>
+          <span class="tag tag-kor">나의 커리어 성향</span>
+          <div class="persona-title">${data.persona.title}</div>
+          <div class="muted">${data.persona.description} (${data.persona.age_band}세 · ${data.persona.sector_label})</div>
+        </div>
+        <button type="button" id="btnSurveyRestart" class="btn-secondary">↺ 다시 진단하기</button>
+      `;
+      document.getElementById("btnSurveyRestart")?.addEventListener("click", () => {
+        surveyState.step = 0;
+        surveyState.answers = {};
+        renderSurveyStep();
+      });
+    }
+
+    const top1 = data.top_countries[0];
+    if (spotEl && top1) {
+      spotEl.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+          <div>
+            <span class="rank-badge" style="background:#ca8a04; margin-bottom:4px;">🏆 맞춤 1위 추천 국가</span>
+            <h3 class="spotlight-country-name">
+              <span class="clickable-evidence" data-evidence-code="${top1.code}" title="클릭해서 CSV 원자료 출처 확인">
+                ${top1.name_ko} (${top1.code})
+              </span>
+            </h3>
+          </div>
+          <div class="spotlight-score-big">${top1.scores.total}점</div>
+        </div>
+        <ul class="spotlight-reasons">
+          ${top1.reasons.map((r) => `<li>${r}</li>`).join("")}
+        </ul>
+      `;
+    }
+
+    renderRecommendCards(data);
+    renderRecommendChart(data);
+    setRecommendResultVisible(true);
+    spinCompassOnAction();
+    launchResultConfetti();
+    logFront(`[RECOMMEND] 5단계 성향 진단 추천 완료 (1위=${top1 ? top1.code : "-"}, ${data.evaluated_count}개국 평가)`);
+    await syncBackendLogs();
+  } catch (err) {
+    if (analyzing) analyzing.classList.add("hidden");
+    if (wizard) wizard.classList.remove("hidden");
+    logFront(`[ERROR] 성향 진단 추천 실패: ${err.message}`, true);
+  }
+}
+
+function toggleRecommendMode() {
+  const surveyBox = document.getElementById("surveyModeBox");
+  const sliderBox = document.getElementById("sliderModeBox");
+  const btn = document.getElementById("btnToggleRecommendMode");
+  if (!surveyBox || !sliderBox || !btn) return;
+
+  if (surveyState.mode === "survey") {
+    surveyState.mode = "slider";
+    surveyBox.classList.add("hidden");
+    sliderBox.classList.remove("hidden");
+    setRecommendResultVisible(true);
+    btn.textContent = "5단계 성향 진단으로 돌아가기";
+    runRecommend();
+  } else {
+    surveyState.mode = "survey";
+    sliderBox.classList.add("hidden");
+    surveyBox.classList.remove("hidden");
+    btn.textContent = "직접 가중치 조절 (고급)";
+    renderSurveyStep();
+  }
+}
+
 function renderRankingChart(data) {
   const ctx = document.getElementById("rankingBarChart");
   if (!ctx) return;
@@ -943,7 +1194,7 @@ async function initApp() {
     await syncBackendLogs();
     await runCompare();
     await loadRankings();
-    await runRecommend();
+    renderSurveyStep();
     await loadSectors();
   } catch (err) {
     logFront(`[ERROR] 초기 국가 목록 로드 실패: ${err.message}`, true);
@@ -1106,6 +1357,48 @@ function openScoreFormulaModal() {
   const titleEl = document.getElementById("glossaryTitle");
   const bodyEl = document.getElementById("glossaryBody");
   if (!modal || !bodyEl) return;
+
+  if (surveyState.mode === "survey") {
+    titleEl.textContent = "5단계 성향 진단 점수 산정 방식";
+    bodyEl.innerHTML = `
+      <div class="glossary-summary">
+        OECD 28개국의 4대 거시 지표를 0~100점으로 정규화한 뒤, 5가지 질문 응답에 맞춰 가중치와 희망 산업 비중(25%)을 합산합니다.
+      </div>
+      <div class="glossary-section">
+        <strong>Q1. 도전 목표 → 기본 가중치 배분</strong>
+        <div style="font-size:0.86rem; color:var(--text-secondary); line-height:1.7;">
+          • <b>💰 돈·저축 우선</b>: 취업 20% + <b>실질임금 60%</b> + 안정성 20%<br/>
+          • <b>🚪 빠른 취업 우선</b>: <b>취업 60%</b> + 실질임금 25% + 안정성 15%<br/>
+          • <b>🛡️ 안정성 우선</b>: 취업 20% + 실질임금 20% + <b>안정성 60%</b><br/>
+          • <b>⚖️ 균형 잡힌 밸런스</b>: 취업 35% + 실질임금 40% + 안정성 25%
+        </div>
+      </div>
+      <div class="glossary-section">
+        <strong>Q2 &amp; Q3. 희망 산업 + 연령대 → 산업 일자리 점수(25%) 반영</strong>
+        <div style="font-size:0.86rem; color:var(--text-secondary); line-height:1.65;">
+          선택한 연령대(20~24세 / 25~29세)에서 희망 산업군(서비스·IT·제조·농업)이 차지하는 고용 비중(%)을 0~100점으로 환산합니다.<br/>
+          • 특정 산업 선택 시: <b>거시 지표 75% + 희망 산업 비중 25%</b><br/>
+          • 분야 상관없음 선택 시: <b>거시 지표 100%</b>
+        </div>
+      </div>
+      <div class="glossary-section">
+        <strong>Q4. 단기 계약직 선호도 → 임시직 패널티 보정</strong>
+        <div style="font-size:0.86rem; color:var(--text-secondary); line-height:1.65;">
+          • <b>⚡ 단기라도 빠른 취업 OK</b>: 고용 안정성(임시직 낮음) 가중치의 <b>60%</b>를 취업 여건으로 이동해 단기직 비중이 높은 국가도 불이익 없이 평가합니다.<br/>
+          • <b>🏢 정규직 위주 안정 환경</b>: Q1의 고용 안정성 가중치를 그대로 유지합니다.
+        </div>
+      </div>
+      <div class="glossary-section">
+        <strong>Q5. 탐색 범위</strong>
+        <div style="font-size:0.86rem; color:var(--text-secondary);">
+          • <b>주요국 위주</b>: 워홀/해외취업 주요 9개국 + 한국(총 10개국) | <b>전체 OECD</b>: 완전 데이터 보유 28개국
+        </div>
+      </div>
+    `;
+    modal.classList.remove("hidden");
+    logFront("[GLOSSARY] 탭 3 5단계 성향 진단 산정 방식 안내 열기");
+    return;
+  }
 
   const jobs = Number(document.getElementById("weightJobs")?.value ?? 40);
   const wage = Number(document.getElementById("weightWage")?.value ?? 40);

@@ -290,50 +290,88 @@
       <div class="panel-card">
         <div class="panel-header">
           <div>
-            <h2>내 커리어 성향 기반 최적 OECD 국가 추천</h2>
-            <p class="muted">중요하게 생각하는 3가지 요소의 비중(가중치)을 조절하면 Python 백엔드가 정규화 점수를 계산해 TOP 5 국가를 추천합니다.</p>
+            <h2>내 커리어 성향 진단 &amp; 맞춤 국가 추천</h2>
+            <p class="muted">5가지 질문에 답하면 OECD 4개 원자료와 매칭해 나에게 가장 잘 맞는 국가 TOP 5를 찾아드립니다.</p>
           </div>
           <div class="preset-actions">
+            <button type="button" id="btnToggleRecommendMode" class="btn-secondary">직접 가중치 조절 (고급)</button>
             <button type="button" id="btnScoreFormula" class="btn-secondary">점수 산정 방식</button>
+          </div>
+        </div>
+
+        <!-- 기본 모드: 5단계 커리어 성향 진단 위저드 -->
+        <div id="surveyModeBox">
+          <div id="surveyWizard" class="survey-wizard">
+            <div class="survey-progress-wrap">
+              <div class="survey-progress-meta">
+                <span id="surveyStepLabel">질문 1 / 5</span>
+                <span id="surveyStepPercent">20%</span>
+              </div>
+              <div class="survey-progress-bar">
+                <div id="surveyProgressFill" class="survey-progress-fill" style="width: 20%;"></div>
+              </div>
+            </div>
+
+            <h3 id="surveyQuestionTitle" class="survey-q-title"></h3>
+            <div id="surveyOptionsGrid" class="survey-options-grid"></div>
+
+            <div class="survey-nav">
+              <button type="button" id="btnSurveyPrev" class="btn-secondary" disabled>← 이전 질문</button>
+            </div>
+          </div>
+
+          <div id="surveyAnalyzingBox" class="survey-analyzing hidden">
+            <div class="analyzing-spinner" aria-hidden="true"></div>
+            <div class="analyzing-text">성향과 OECD 원자료를 매칭하고 있습니다...</div>
+          </div>
+
+          <div id="surveyResultBox" class="hidden">
+            <div id="surveyPersonaBanner" class="persona-banner"></div>
+            <div id="surveyTop1Spotlight" class="spotlight-card"></div>
+          </div>
+        </div>
+
+        <!-- 고급 모드: 직접 슬라이더 가중치 조절 -->
+        <div id="sliderModeBox" class="hidden">
+          <div class="sliders-grid">
+            <div class="slider-box">
+              <div class="slider-label">
+                <span>1. 취업 문턱 낮음 (고용·실업 여건)</span>
+                <strong id="valWeightJobs">40</strong>
+              </div>
+              <input type="range" id="weightJobs" min="0" max="100" value="40" />
+              <small class="muted">청년 취업 비중이 높고 실업률이 낮을수록 높은 점수</small>
+            </div>
+
+            <div class="slider-box">
+              <div class="slider-label">
+                <span class="clickable-term" data-glossary-key="real_wage_ppp">2. 물가 대비 실질 임금 (PPP)</span>
+                <strong id="valWeightWage">40</strong>
+              </div>
+              <input type="range" id="weightWage" min="0" max="100" value="40" />
+              <small class="muted">구매력평가(PPP) 기준 실질 최저임금이 높을수록 높은 점수</small>
+            </div>
+
+            <div class="slider-box">
+              <div class="slider-label">
+                <span class="clickable-term" data-glossary-key="temp_employment_rate">3. 고용 안정성 (정규직 비중)</span>
+                <strong id="valWeightStability">20</strong>
+              </div>
+              <input type="range" id="weightStability" min="0" max="100" value="20" />
+              <small class="muted">청년 임시직 비중이 낮을수록 높은 점수</small>
+            </div>
+          </div>
+          <div style="margin-top: 14px; text-align: right;">
             <button type="button" id="btnRunRecommend" class="btn-primary">맞춤 추천 계산</button>
           </div>
         </div>
-
-        <div class="sliders-grid">
-          <div class="slider-box">
-            <div class="slider-label">
-              <span>1. 취업 문턱 낮음 (고용·실업 여건)</span>
-              <strong id="valWeightJobs">40</strong>
-            </div>
-            <input type="range" id="weightJobs" min="0" max="100" value="40" />
-            <small class="muted">청년 취업 비중이 높고 실업률이 낮을수록 높은 점수</small>
-          </div>
-
-          <div class="slider-box">
-            <div class="slider-label">
-              <span class="clickable-term" data-glossary-key="real_wage_ppp">2. 물가 대비 실질 임금 (PPP)</span>
-              <strong id="valWeightWage">40</strong>
-            </div>
-            <input type="range" id="weightWage" min="0" max="100" value="40" />
-            <small class="muted">구매력평가(PPP) 기준 실질 최저임금이 높을수록 높은 점수</small>
-          </div>
-
-          <div class="slider-box">
-            <div class="slider-label">
-              <span class="clickable-term" data-glossary-key="temp_employment_rate">3. 고용 안정성 (정규직 비중)</span>
-              <strong id="valWeightStability">20</strong>
-            </div>
-            <input type="range" id="weightStability" min="0" max="100" value="20" />
-            <small class="muted">청년 임시직 비중이 낮을수록 높은 점수</small>
-          </div>
-        </div>
       </div>
 
-      <div id="recommendTop5Cards" class="top5-grid">
+      <div id="recommendTop5Cards" class="top5-grid hidden">
         <!-- 추천 TOP 5 카드 -->
       </div>
 
-      <div class="panel-card">
+      <div id="recommendChartCard" class="panel-card hidden">
         <h3>추천 TOP 5 종합 점수 비교</h3>
         <div class="chart-wrap">
           <canvas id="recommendChart"></canvas>

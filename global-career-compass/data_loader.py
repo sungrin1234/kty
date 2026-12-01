@@ -1023,3 +1023,203 @@ def get_country_trends(
 
     logger.info("[CALC] 2015~2025 10년 추이 시계열 추출 완료 (국가=%s)", codes)
     return {"years": years, "series": series}
+
+
+SURVEY_SECTOR_GROUPS: Dict[str, Dict[str, Any]] = {
+    "hospitality": {
+        "label": "카페·호텔·리테일 (워홀 인기)",
+        "keys": [
+            "I. Accommodation and food service activities",
+            "G. Wholesale and retail trade; repair of motor vehicles and motorcycles",
+        ],
+    },
+    "tech": {
+        "label": "IT·정보통신·전문기술직",
+        "keys": [
+            "J. Information and communication",
+            "M. Professional, scientific and technical activities",
+        ],
+    },
+    "industry": {
+        "label": "제조·건설·엔지니어링",
+        "keys": [
+            "C. Manufacturing",
+            "F. Construction",
+        ],
+    },
+    "agri": {
+        "label": "농림어업·자연 (세컨드 비자)",
+        "keys": [
+            "A. Agriculture; forestry and fishing",
+        ],
+    },
+    "any": {
+        "label": "분야 상관없음 (전체 지표 기준)",
+        "keys": [],
+    },
+}
+
+
+def recommend_by_survey(
+    answers: Dict[str, Any],
+    top_n: int = 5,
+    data_dir: Optional[str] = None,
+) -> Dict[str, Any]:
+    """5단계 커리어 성향 설문 응답을 바탕으로 OECD 국가 TOP N과 실제 수치 기반 추천 이유를 반환한다."""
+    goal = str(answers.get("goal", "balance"))
+    sector_group = str(answers.get("sector", "any"))
+    age_band = str(answers.get("age", "20-24"))
+    temp_pref = str(answers.get("temp_pref", "stable"))
+    scope = str(answers.get("scope", "all"))
+
+    if age_band not in ("20-24", "25-29", "15-29"):
+        age_band = "20-24"
+    if sector_group not in SURVEY_SECTOR_GROUPS:
+        sector_group = "any"
+
+    goal_weights = {
+        "wage": (0.20, 0.60, 0.20),
+        "jobs": (0.60, 0.25, 0.15),
+        "stability": (0.20, 0.20, 0.60),
+        "balance": (0.35, 0.40, 0.25),
+    }
+    w_jobs, w_wage, w_stab = goal_weights.get(goal, (0.35, 0.40, 0.25))
+
+    if temp_pref == "flexible":
+        # 단기 알바/계약직 유연성 선호 시 임시직 패널티를 줄이고 취업 여건에 가중치 이동
+        shift = w_stab * 0.6
+        w_stab = round(w_stab - shift, 4)
+        w_jobs = round(w_jobs + shift, 4)
+
+    countries = load_all_countries(data_dir)
+    required = ("employment_rate", "unemployment_rate", "real_wage_ppp", "temp_employment_rate")
+    complete = [c for c in countries if all(c.get(k) is not None for k in required)]
+
+    bounds = {}
+    for k in required:
+        vals = [float(c[k]) for c in complete]
+        bounds[k] = (min(vals), max(vals))
+
+    # 선택 산업군 비중(%) 추출 (4번째 CSV 활용)
+    sector_share_map: Dict[str, float] = {}
+    sector_keys = SURVEY_SECTOR_GROUPS[sector_group]["keys"]
+    if sector_keys:
+        resolved_dir = _resolve_data_dir(data_dir)
+        sector_path = os.path.join(resolved_dir, FILES["sector"])
+        if os.path.isfile(sector_path):
+            df = _load_sector_df_cached(sector_path)
+            code_map = _map_ilo_country_codes(data_dir)
+            age_label = f"Age (Youth bands): {age_band}"
+            total_label = "Economic activity (ISIC-Rev.4): Total"
+            target_labels = [f"Economic activity (ISIC-Rev.4): {k}" for k in sector_keys]
+
+            sub = df[
+                (df["sex.label"] == "Total")
+                & (df["classif1.label"] == age_label)
+                & (df["classif2.label"].isin([total_label, *target_labels]))
+            ].dropna(subset=["time", "obs_value"])
+
+            for ref_name, grp in sub.groupby("ref_area.label"):
+                c_info = code_map.get(str(ref_name))
+                if not c_info:
+                    continue
+                piv = grp.pivot_table(index="time", columns="classif2.label", values="obs_value", aggfunc="first")
+                if total_label not in piv.columns:
+                    continue
+                piv = piv.dropna(subset=[total_label])
+                piv = piv[piv[total_label] > 0]
+                if piv.empty:
+                    continue
+                latest_yr = int(piv.index.max())
+                tot_val = float(piv.loc[latest_yr, total_label])
+                sec_val = sum(
+                    float(piv.loc[latest_yr, lbl])
+                    for lbl in target_labels
+                    if lbl in piv.columns and pd.notna(piv.loc[latest_yr, lbl])
+                )
+                sector_share_map[c_info["code"]] = round((sec_val / tot_val) * 100.0, 2)
+
+    sec_vals = list(sector_share_map.values())
+    sec_bounds = (min(sec_vals), max(sec_vals)) if sec_vals else (0.0, 100.0)
+
+    scored: List[Dict[str, Any]] = []
+    for c in complete:
+        if scope == "wh" and not (c["is_wh_target"] or c["is_korea"]):
+            continue
+
+        emp_s = _min_max_score(float(c["employment_rate"]), *bounds["employment_rate"], reverse=False)
+        une_s = _min_max_score(float(c["unemployment_rate"]), *bounds["unemployment_rate"], reverse=True)
+        jobs_score = round((emp_s + une_s) / 2.0, 2)
+        wage_score = round(_min_max_score(float(c["real_wage_ppp"]), *bounds["real_wage_ppp"], reverse=False), 2)
+        stability_score = round(
+            _min_max_score(float(c["temp_employment_rate"]), *bounds["temp_employment_rate"], reverse=True),
+            2,
+        )
+        macro_score = w_jobs * jobs_score + w_wage * wage_score + w_stab * stability_score
+
+        sec_share = sector_share_map.get(c["code"])
+        if sector_keys and sec_share is not None and sec_vals:
+            sector_score = round(_min_max_score(sec_share, sec_bounds[0], sec_bounds[1], reverse=False), 2)
+            total_score = round(0.75 * macro_score + 0.25 * sector_score, 2)
+        else:
+            sector_score = None
+            total_score = round(macro_score, 2)
+
+        reasons: List[str] = [
+            f"청년 실업률 {c['unemployment_rate']}% · 취업 비중 {c['employment_rate']}%",
+            f"물가 반영 PPP 실질 최저임금 연 ${c['real_wage_ppp']:,}",
+        ]
+        if sec_share is not None:
+            reasons.append(f"{age_band}세 '{SURVEY_SECTOR_GROUPS[sector_group]['label']}' 비중 {sec_share}%")
+        else:
+            reasons.append(f"청년 임시직 비중 {c['temp_employment_rate']}%")
+
+        scored.append(
+            {
+                **c,
+                "sector_share_pct": sec_share,
+                "reasons": reasons,
+                "scores": {
+                    "jobs": jobs_score,
+                    "wage": wage_score,
+                    "stability": stability_score,
+                    "sector": sector_score,
+                    "total": total_score,
+                },
+            }
+        )
+
+    scored.sort(key=lambda x: x["scores"]["total"], reverse=True)
+    for idx, item in enumerate(scored, start=1):
+        item["recommend_rank"] = idx
+
+    persona_map = {
+        "wage": ("실속파 고소득 도전자", "현지 물가 대비 실질 소득을 최우선으로 극대화하는 전략가형입니다."),
+        "jobs": ("기회 포착형 액션 러너", "낮은 실업률과 빠른 취업 기회를 바탕으로 빠르게 정착하는 실행형입니다."),
+        "stability": ("안정 추구형 커리어 빌더", "단기직보다 정규직 비중이 높은 탄탄한 고용 환경을 선호합니다."),
+        "balance": ("스마트 밸런스 탐색가", "임금·취업률·고용안정성을 고루 살피는 균형 잡힌 현실주의자입니다."),
+    }
+    p_title, p_desc = persona_map.get(goal, persona_map["balance"])
+
+    top_list = scored[:top_n]
+    korea_info = next((x for x in scored if x["is_korea"]), None)
+
+    logger.info(
+        "[CALC] 설문 기반 맞춤 추천 완료 (goal=%s, sector=%s, age=%s, scope=%s, 1위=%s)",
+        goal,
+        sector_group,
+        age_band,
+        scope,
+        top_list[0]["code"] if top_list else "-",
+    )
+    return {
+        "persona": {
+            "title": p_title,
+            "description": p_desc,
+            "sector_label": SURVEY_SECTOR_GROUPS[sector_group]["label"],
+            "age_band": age_band,
+        },
+        "evaluated_count": len(scored),
+        "top_countries": top_list,
+        "korea": korea_info,
+    }
