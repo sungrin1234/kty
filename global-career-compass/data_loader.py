@@ -1,3 +1,4 @@
+from functools import lru_cache
 import logging
 import os
 from typing import Any, Dict, List, Optional
@@ -55,7 +56,33 @@ FILES = {
     "wage": "나라별 실질 최저임금.csv",
     "labour": "청년 고용 및 실업률.csv",
     "temp": "청년 임시직 고용.csv",
+    "sector": "EMP_3EMP_SEX_AGE_ECO_NB_A_OECD_2023_2025.csv",
 }
+
+ILO_NAME_TO_CODE: Dict[str, str] = {
+    "Republic of Korea": "KOR",
+    "Slovakia": "SVK",
+    "United Kingdom of Great Britain and Northern Ireland": "GBR",
+    "United States of America": "USA",
+}
+
+SECTOR_OPTIONS: List[Dict[str, str]] = [
+    {"key": "I. Accommodation and food service activities", "label_ko": "숙박·음식점업 (워홀 인기)"},
+    {"key": "G. Wholesale and retail trade; repair of motor vehicles and motorcycles", "label_ko": "도·소매업 (리테일)"},
+    {"key": "A. Agriculture; forestry and fishing", "label_ko": "농림어업 (워홀 농장)"},
+    {"key": "J. Information and communication", "label_ko": "IT·정보통신"},
+    {"key": "M. Professional, scientific and technical activities", "label_ko": "전문·과학·기술"},
+    {"key": "C. Manufacturing", "label_ko": "제조업"},
+    {"key": "F. Construction", "label_ko": "건설업"},
+    {"key": "K. Financial and insurance activities", "label_ko": "금융·보험업"},
+    {"key": "H. Transportation and storage", "label_ko": "운수·창고업"},
+    {"key": "P. Education", "label_ko": "교육 서비스업"},
+    {"key": "Q. Human health and social work activities", "label_ko": "보건·사회복지"},
+    {"key": "R. Arts, entertainment and recreation", "label_ko": "예술·여가·스포츠"},
+    {"key": "N. Administrative and support service activities", "label_ko": "사업지원 서비스업"},
+    {"key": "O. Public administration and defence; compulsory social security", "label_ko": "공공행정"},
+]
+SECTOR_LABEL_MAP: Dict[str, str] = {s["key"]: s["label_ko"] for s in SECTOR_OPTIONS}
 
 
 def _resolve_data_dir(data_dir: Optional[str] = None) -> str:
@@ -672,9 +699,13 @@ def get_country_raw_evidence(code: str, data_dir: Optional[str] = None) -> Dict[
             tr = temp_rows[0]
             temp_calc = f"임시직 비중({tr['TIME_PERIOD']}년, {tr['csv_line']}행) OBS_VALUE = {tr['OBS_VALUE']} -> {summary['temp_employment_rate']}%"
 
-    logger.info("[DATA] %s 원자료 근거 행 조회 완료 (임금=%d행, 고용=%d행, 임시직=%d행)", clean_code, len(wage_rows), len(labour_rows), len(temp_rows))
+    # 4. 산업별·연령별 청년 취업 산업 TOP 3 (새 원자료)
+    top_sectors = get_country_top_sectors(clean_code, top_n=3, data_dir=data_dir)
+
+    logger.info("[DATA] %s 원자료 근거 행 조회 완료 (임금=%d행, 고용=%d행, 임시직=%d행, TOP산업=%d개)", clean_code, len(wage_rows), len(labour_rows), len(temp_rows), len(top_sectors))
     return {
         "summary": summary,
+        "top_sectors": top_sectors,
         "sources": [
             {
                 "title": "1. PPP 실질 최저임금",
@@ -713,3 +744,282 @@ def check_data_files(data_dir: Optional[str] = None) -> Dict[str, Any]:
             "size_bytes": os.path.getsize(fpath) if os.path.isfile(fpath) else 0,
         }
     return {"data_dir": resolved_dir, "files": status}
+
+
+@lru_cache(maxsize=2)
+def _load_sector_df_cached(filepath: str) -> pd.DataFrame:
+    """9.5MB ILOSTAT 산업별 청년 취업 원자료 CSV를 읽기 전용으로 캐싱 로드한다."""
+    if not os.path.exists(filepath):
+        raise FileNotFoundError(f"산업별 원자료 파일을 찾을 수 없습니다: {filepath}")
+    df = pd.read_csv(filepath, encoding="utf-8-sig", low_memory=False)
+    df["time"] = pd.to_numeric(df["time"], errors="coerce")
+    df["obs_value"] = pd.to_numeric(df["obs_value"], errors="coerce")
+    logger.info("[DATA] %s 캐시 로드 완료 (전체 %d행)", os.path.basename(filepath), len(df))
+    return df
+
+
+def _map_ilo_country_codes(data_dir: Optional[str] = None) -> Dict[str, Dict[str, Any]]:
+    countries = load_all_countries(data_dir)
+    by_en = {c["name_en"]: c for c in countries}
+    by_code = {c["code"]: c for c in countries}
+    mapping: Dict[str, Dict[str, Any]] = {}
+    for name_en, c in by_en.items():
+        mapping[name_en] = c
+    for ilo_name, code in ILO_NAME_TO_CODE.items():
+        if code in by_code:
+            mapping[ilo_name] = by_code[code]
+    return mapping
+
+
+def get_country_top_sectors(
+    code: str,
+    top_n: int = 3,
+    data_dir: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """특정 국가의 15~29세 청년 취업자 수 기준 상위 N개 세부 산업(ISIC-Rev.4)을 반환한다."""
+    resolved_dir = _resolve_data_dir(data_dir)
+    filepath = os.path.join(resolved_dir, FILES["sector"])
+    if not os.path.isfile(filepath):
+        return []
+
+    df = _load_sector_df_cached(filepath)
+    code_map = _map_ilo_country_codes(data_dir)
+    target_names = [name for name, info in code_map.items() if info["code"] == code]
+    if not target_names:
+        return []
+
+    sub = df[
+        (df["ref_area.label"].isin(target_names))
+        & (df["sex.label"] == "Total")
+        & (df["classif1.label"] == "Age (Youth bands): 15-29")
+    ].dropna(subset=["time", "obs_value"])
+    if sub.empty:
+        return []
+
+    latest_yr = int(sub["time"].max())
+    yr_sub = sub[sub["time"] == latest_yr]
+
+    tot_row = yr_sub[yr_sub["classif2.label"] == "Economic activity (ISIC-Rev.4): Total"]
+    total_emp = float(tot_row["obs_value"].iloc[0]) if not tot_row.empty else 0.0
+    if total_emp <= 0:
+        return []
+
+    prefix = "Economic activity (ISIC-Rev.4): "
+    isic = yr_sub[yr_sub["classif2.label"].astype(str).str.startswith(prefix)].copy()
+    isic["sector_key"] = isic["classif2.label"].str.replace(prefix, "", regex=False)
+    isic = isic[isic["sector_key"].isin(SECTOR_LABEL_MAP.keys())]
+    isic = isic.sort_values("obs_value", ascending=False).head(top_n)
+
+    result: List[Dict[str, Any]] = []
+    for _, r in isic.iterrows():
+        key = str(r["sector_key"])
+        val = float(r["obs_value"])
+        result.append(
+            {
+                "sector_key": key,
+                "label_ko": SECTOR_LABEL_MAP.get(key, key),
+                "employed_thousands": round(val, 1),
+                "share_pct": round((val / total_emp) * 100.0, 1),
+                "year": latest_yr,
+            }
+        )
+    return result
+
+
+def get_sector_analysis(
+    sector_key: str = "I. Accommodation and food service activities",
+    age_band: str = "15-29",
+    sex: str = "Total",
+    wh_only: bool = False,
+    data_dir: Optional[str] = None,
+) -> Dict[str, Any]:
+    """선택한 산업·연령대·성별 기준으로 OECD 국가별 청년 고용 비중(%) 및 3개년 증감 추이를 계산한다."""
+    if sector_key not in SECTOR_LABEL_MAP:
+        raise ValueError(f"지원하지 않는 산업 분류입니다: {sector_key}")
+    if age_band not in ("15-29", "15-19", "20-24", "25-29"):
+        raise ValueError(f"지원하지 않는 연령대입니다: {age_band}")
+    if sex not in ("Total", "Male", "Female"):
+        raise ValueError(f"지원하지 않는 성별입니다: {sex}")
+
+    resolved_dir = _resolve_data_dir(data_dir)
+    df = _load_sector_df_cached(os.path.join(resolved_dir, FILES["sector"]))
+    code_map = _map_ilo_country_codes(data_dir)
+
+    age_label = f"Age (Youth bands): {age_band}"
+    total_label = "Economic activity (ISIC-Rev.4): Total"
+    target_label = f"Economic activity (ISIC-Rev.4): {sector_key}"
+
+    sub = df[
+        (df["sex.label"] == sex)
+        & (df["classif1.label"] == age_label)
+        & (df["classif2.label"].isin([total_label, target_label]))
+    ].dropna(subset=["time", "obs_value"])
+
+    rows: List[Dict[str, Any]] = []
+    for ref_name, grp in sub.groupby("ref_area.label"):
+        c_info = code_map.get(str(ref_name))
+        if not c_info:
+            continue
+        if wh_only and not (c_info["is_wh_target"] or c_info["is_korea"]):
+            continue
+
+        piv = grp.pivot_table(index="time", columns="classif2.label", values="obs_value", aggfunc="first")
+        if total_label not in piv.columns or target_label not in piv.columns:
+            continue
+        piv = piv.dropna(subset=[total_label, target_label])
+        piv = piv[piv[total_label] > 0]
+        if piv.empty:
+            continue
+
+        piv = piv.sort_index()
+        latest_yr = int(piv.index.max())
+        earliest_yr = int(piv.index.min())
+        latest_tot = float(piv.loc[latest_yr, total_label])
+        latest_sec = float(piv.loc[latest_yr, target_label])
+        share_pct = round((latest_sec / latest_tot) * 100.0, 2)
+
+        trend_pct: Optional[float] = None
+        if earliest_yr < latest_yr:
+            base_sec = float(piv.loc[earliest_yr, target_label])
+            if base_sec > 0:
+                trend_pct = round(((latest_sec - base_sec) / base_sec) * 100.0, 1)
+
+        rows.append(
+            {
+                "code": c_info["code"],
+                "name_ko": c_info["name_ko"],
+                "name_en": c_info["name_en"],
+                "is_korea": c_info["is_korea"],
+                "is_wh_target": c_info["is_wh_target"],
+                "year": latest_yr,
+                "base_year": earliest_yr,
+                "total_employed_k": round(latest_tot, 1),
+                "sector_employed_k": round(latest_sec, 1),
+                "share_pct": share_pct,
+                "trend_pct": trend_pct,
+            }
+        )
+
+    rows.sort(key=lambda x: x["share_pct"], reverse=True)
+    for idx, r in enumerate(rows, start=1):
+        r["rank"] = idx
+
+    logger.info(
+        "[CALC] 산업별 청년 취업 분석 완료 (sector=%s, age=%s, sex=%s, 국가=%d개국)",
+        sector_key.split(".")[0],
+        age_band,
+        sex,
+        len(rows),
+    )
+    return {
+        "sector_key": sector_key,
+        "sector_label_ko": SECTOR_LABEL_MAP[sector_key],
+        "age_band": age_band,
+        "sex": sex,
+        "wh_only": wh_only,
+        "total": len(rows),
+        "rankings": rows,
+        "sector_options": SECTOR_OPTIONS,
+    }
+
+
+def get_country_trends(
+    selected_codes: List[str],
+    data_dir: Optional[str] = None,
+) -> Dict[str, Any]:
+    """한국(KOR)과 선택 국가들의 2015~2025년 지표 시계열 추이를 반환한다."""
+    resolved_dir = _resolve_data_dir(data_dir)
+    countries = load_all_countries(data_dir)
+    by_code = {c["code"]: c for c in countries}
+
+    codes: List[str] = ["KOR"]
+    for raw in selected_codes:
+        c = str(raw).strip().upper()
+        if c and c != "KOR" and c in by_code and c not in codes:
+            codes.append(c)
+
+    # 1. 임금 시계열
+    w_df = _read_csv_readonly(os.path.join(resolved_dir, FILES["wage"]))
+    w_df["TIME_PERIOD"] = pd.to_numeric(w_df["TIME_PERIOD"], errors="coerce")
+    w_df["OBS_VALUE"] = pd.to_numeric(w_df["OBS_VALUE"], errors="coerce")
+    w_sub = w_df[
+        (w_df["REF_AREA"].isin(codes))
+        & (w_df["UNIT_MEASURE"] == "USD_PPP")
+        & (w_df["PAY_PERIOD"] == "A")
+    ].dropna(subset=["TIME_PERIOD", "OBS_VALUE"])
+    wage_piv = w_sub.pivot_table(index="REF_AREA", columns="TIME_PERIOD", values="OBS_VALUE", aggfunc="first")
+
+    # 2. 고용/실업 시계열
+    l_df = _read_csv_readonly(os.path.join(resolved_dir, FILES["labour"]))
+    l_df["TIME_PERIOD"] = pd.to_numeric(l_df["TIME_PERIOD"], errors="coerce")
+    l_df["OBS_VALUE"] = pd.to_numeric(l_df["OBS_VALUE"], errors="coerce")
+    l_sub = l_df[(l_df["REF_AREA"].isin(codes)) & (l_df["SEX"] == "_T")].dropna(
+        subset=["TIME_PERIOD", "LABOUR_FORCE_STATUS", "OBS_VALUE"]
+    )
+    l_piv = l_sub.pivot_table(
+        index=["REF_AREA", "TIME_PERIOD"],
+        columns="LABOUR_FORCE_STATUS",
+        values="OBS_VALUE",
+        aggfunc="first",
+    )
+
+    # 3. 임시직 시계열
+    t_df = _read_csv_readonly(os.path.join(resolved_dir, FILES["temp"]))
+    t_df["TIME_PERIOD"] = pd.to_numeric(t_df["TIME_PERIOD"], errors="coerce")
+    t_df["OBS_VALUE"] = pd.to_numeric(t_df["OBS_VALUE"], errors="coerce")
+    t_sub = t_df[t_df["REF_AREA"].isin(codes)].dropna(subset=["TIME_PERIOD", "OBS_VALUE"])
+    temp_piv = t_sub.pivot_table(index="REF_AREA", columns="TIME_PERIOD", values="OBS_VALUE", aggfunc="first")
+
+    years = list(range(2015, 2026))
+    series: List[Dict[str, Any]] = []
+
+    for code in codes:
+        c_info = by_code[code]
+        wage_arr: List[Optional[float]] = []
+        emp_arr: List[Optional[float]] = []
+        une_arr: List[Optional[float]] = []
+        temp_arr: List[Optional[float]] = []
+
+        for yr in years:
+            # 임금
+            if code in wage_piv.index and yr in wage_piv.columns and pd.notna(wage_piv.loc[code, yr]):
+                wage_arr.append(round(float(wage_piv.loc[code, yr]), 1))
+            else:
+                wage_arr.append(None)
+
+            # 고용/실업
+            if (code, yr) in l_piv.index:
+                row = l_piv.loc[(code, yr)]
+                lf = row.get("LF")
+                emp = row.get("EMP")
+                une = row.get("UNE")
+                if pd.notna(lf) and float(lf) > 0 and pd.notna(emp) and pd.notna(une):
+                    emp_arr.append(round((float(emp) / float(lf)) * 100.0, 2))
+                    une_arr.append(round((float(une) / float(lf)) * 100.0, 2))
+                else:
+                    emp_arr.append(None)
+                    une_arr.append(None)
+            else:
+                emp_arr.append(None)
+                une_arr.append(None)
+
+            # 임시직
+            if code in temp_piv.index and yr in temp_piv.columns and pd.notna(temp_piv.loc[code, yr]):
+                temp_arr.append(round(float(temp_piv.loc[code, yr]), 2))
+            else:
+                temp_arr.append(None)
+
+        series.append(
+            {
+                "code": code,
+                "name_ko": c_info["name_ko"],
+                "is_korea": code == "KOR",
+                "real_wage_ppp": wage_arr,
+                "employment_rate": emp_arr,
+                "unemployment_rate": une_arr,
+                "temp_employment_rate": temp_arr,
+            }
+        )
+
+    logger.info("[CALC] 2015~2025 10년 추이 시계열 추출 완료 (국가=%s)", codes)
+    return {"years": years, "series": series}

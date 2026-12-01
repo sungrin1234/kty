@@ -4,29 +4,152 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>글로벌 커리어 나침반 | Global Career Compass</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 </head>
 <body>
+  <!-- 초기 접속 지구본 비밀번호 게이트 -->
+  <div id="authGate" class="auth-gate" role="dialog" aria-modal="true" aria-label="접속 비밀번호 확인">
+    <div class="auth-bg-glow" aria-hidden="true"></div>
+    <div class="auth-card">
+      <div class="globe-stage" aria-hidden="true">
+        <div class="globe-orbit globe-orbit-1"><span class="orbit-dot"></span></div>
+        <div class="globe-orbit globe-orbit-2"><span class="orbit-dot orbit-dot-2"></span></div>
+        <div class="globe-orbit globe-orbit-3"></div>
+        <div class="globe-sphere">
+          <svg class="globe-svg" viewBox="0 0 120 120" fill="none">
+            <defs>
+              <radialGradient id="globeCore" cx="32%" cy="28%" r="72%">
+                <stop offset="0%" stop-color="#d1fae5" />
+                <stop offset="45%" stop-color="#10b981" />
+                <stop offset="85%" stop-color="#166534" />
+                <stop offset="100%" stop-color="#064e3b" />
+              </radialGradient>
+              <clipPath id="globeClip">
+                <circle cx="60" cy="60" r="48" />
+              </clipPath>
+            </defs>
+            <circle cx="60" cy="60" r="48" fill="url(#globeCore)" stroke="rgba(22, 101, 52, 0.35)" stroke-width="1.5" />
+            <!-- 위도선 -->
+            <g clip-path="url(#globeClip)" stroke="rgba(255, 255, 255, 0.45)" stroke-width="1.1">
+              <ellipse cx="60" cy="60" rx="48" ry="15" />
+              <ellipse cx="60" cy="39" rx="43" ry="10" />
+              <ellipse cx="60" cy="81" rx="43" ry="10" />
+              <line x1="12" y1="60" x2="108" y2="60" />
+            </g>
+            <!-- 역동적으로 흐르는 경도선(자전 효과) -->
+            <g clip-path="url(#globeClip)" class="globe-meridians" stroke="rgba(255, 255, 255, 0.7)" stroke-width="1.3">
+              <ellipse cx="60" cy="60" rx="16" ry="48" />
+              <ellipse cx="60" cy="60" rx="35" ry="48" />
+              <line x1="60" y1="12" x2="60" y2="108" />
+              <ellipse class="meridian-spin-1" cx="60" cy="60" rx="26" ry="48" />
+              <ellipse class="meridian-spin-2" cx="60" cy="60" rx="43" ry="48" />
+            </g>
+            <!-- 하이라이트 반사광 -->
+            <circle cx="42" cy="38" r="15" fill="rgba(255, 255, 255, 0.28)" />
+          </svg>
+        </div>
+      </div>
+
+      <div class="auth-eyebrow">GLOBAL CAREER COMPASS</div>
+      <h2 class="auth-title">대시보드 접속 인증</h2>
+      <p class="auth-desc">OECD 청년 커리어 분석 시스템에 접속하려면 비밀번호를 입력하세요.</p>
+
+      <form id="authForm" class="auth-form" autocomplete="off">
+        <input
+          type="password"
+          id="authPasswordInput"
+          class="auth-input"
+          inputmode="numeric"
+          maxlength="4"
+          placeholder="비밀번호 4자리"
+          autofocus
+        />
+        <button type="submit" class="auth-submit-btn">접속하기</button>
+      </form>
+      <p id="authErrorMsg" class="auth-error" aria-live="polite"></p>
+    </div>
+  </div>
+
   <header class="app-header">
     <div class="container header-inner">
-      <div>
-        <h1>🧭 글로벌 커리어 나침반 <span class="subtitle">Global Career Compass</span></h1>
-        <p class="header-desc">OECD 통계 원자료 기반 청년 취업·실질임금·고용안정성 비교 대시보드 (한국 기준)</p>
+      <div class="brand-block">
+        <div class="compass-widget" id="heroCompass" title="마우스를 움직여 나침반 바늘을 조종해 보세요">
+          <svg class="compass-svg" viewBox="0 0 120 120" fill="none">
+            <defs>
+              <linearGradient id="ringGrad" x1="0" y1="0" x2="120" y2="120" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#166534" />
+                <stop offset="50%" stop-color="#0f766e" />
+                <stop offset="100%" stop-color="#d97706" />
+              </linearGradient>
+              <linearGradient id="needleNorth" x1="60" y1="18" x2="60" y2="60" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#c2410c" />
+                <stop offset="100%" stop-color="#166534" />
+              </linearGradient>
+            </defs>
+            <!-- 외곽 회전 눈금 링 -->
+            <g class="compass-ring-outer">
+              <circle cx="60" cy="60" r="54" stroke="url(#ringGrad)" stroke-width="2" stroke-dasharray="6 6" opacity="0.75" />
+              <circle cx="60" cy="60" r="46" stroke="rgba(79,70,229,0.22)" stroke-width="1" />
+            </g>
+            <!-- 내측 역회전 링 -->
+            <g class="compass-ring-inner">
+              <circle cx="60" cy="60" r="38" stroke="rgba(6,182,212,0.4)" stroke-width="1.5" stroke-dasharray="2 8" />
+            </g>
+            <!-- 방위 표시 N E S W -->
+            <text x="60" y="15" text-anchor="middle" class="compass-dir compass-dir-n">N</text>
+            <text x="107" y="63" text-anchor="middle" class="compass-dir">E</text>
+            <text x="60" y="112" text-anchor="middle" class="compass-dir">S</text>
+            <text x="13" y="63" text-anchor="middle" class="compass-dir">W</text>
+            <!-- 회전하는 나침반 바늘 -->
+            <g id="compassNeedle" class="compass-needle">
+              <polygon points="60,20 66,60 60,54 54,60" fill="url(#needleNorth)" />
+              <polygon points="60,100 66,60 60,66 54,60" fill="#cbd5e1" />
+              <circle cx="60" cy="60" r="5.5" fill="#0f172a" stroke="#ffffff" stroke-width="2" />
+            </g>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">
+            <a href="/" id="brandHomeLink" class="brand-home-link" title="홈 화면(첫 번째 탭)으로 돌아가기">
+              글로벌 커리어 <span class="title-accent">나침반</span>
+            </a>
+          </h1>
+          <p class="brand-tagline">어디로 떠날지, 데이터로 방향을 잡다</p>
+        </div>
       </div>
+
       <div class="header-actions">
-        <span id="statusBadge" class="status-badge">데이터 로딩 중...</span>
-        <button type="button" id="btnToggleLog" class="btn-link btn-log-toggle">데이터 추적 로그</button>
-        <a href="/data-test" class="btn-link" target="_blank">원자료 검증</a>
+        <div class="header-btn-group">
+          <button type="button" id="btnToggleLog" class="header-btn btn-log-toggle">
+            <span class="header-btn-icon">▤</span> 추적 로그
+          </button>
+          <a href="/data-test" class="header-btn" target="_blank">
+            <span class="header-btn-icon">↗</span> 원자료 검증
+          </a>
+        </div>
       </div>
     </div>
   </header>
 
   <nav class="tab-nav">
-    <div class="container tab-buttons">
-      <button class="tab-btn active" data-tab="tab-compare">1. 한국 vs 주요국 비교</button>
-      <button class="tab-btn" data-tab="tab-rankings">2. OECD 전체 순위 탐색</button>
-      <button class="tab-btn" data-tab="tab-recommend">3. 내 성향 맞춤 국가 추천</button>
+    <div class="container">
+      <div class="tab-buttons" id="tabButtonsWrap">
+        <div class="tab-glider" id="tabGlider" aria-hidden="true"></div>
+        <button class="tab-btn active" data-tab="tab-compare">
+          <span class="tab-num">01</span> 한국 vs 주요국 비교
+        </button>
+        <button class="tab-btn" data-tab="tab-rankings">
+          <span class="tab-num">02</span> OECD 전체 순위 탐색
+        </button>
+        <button class="tab-btn" data-tab="tab-recommend">
+          <span class="tab-num">03</span> 내 성향 맞춤 국가 추천
+        </button>
+        <button class="tab-btn" data-tab="tab-sectors">
+          <span class="tab-num">04</span> 산업별·연령별 일자리
+        </button>
+      </div>
     </div>
   </nav>
 
@@ -41,7 +164,7 @@
           </div>
           <div class="preset-actions">
             <label class="checkbox-inline" title="체크하면 4대 지표(취업률·실업률·실질임금·임시직비중)가 모두 있는 국가만 표시합니다">
-              <input type="checkbox" id="filterCompleteCompare" />
+              <input type="checkbox" id="filterCompleteCompare" checked />
               데이터 모두 있는 국가만 보기
             </label>
             <button type="button" id="btnPresetWH" class="btn-secondary">워홀 주요 5개국 선택</button>
@@ -49,12 +172,21 @@
           </div>
         </div>
 
-        <div id="countrySelector" class="country-chips">
-          <!-- app.js에서 국가 선택 체크박스 렌더링 -->
+        <div class="country-toolbar">
+          <div class="search-box">
+            <span class="search-icon">🔎</span>
+            <input type="text" id="countrySearchInput" class="search-input" placeholder="국가명(한글/영문) 또는 코드(예: 호주, AUS) 검색..." />
+          </div>
+          <div class="toolbar-meta">
+            <span id="selectedCountBadge" class="selected-count-badge">5개국 선택됨</span>
+            <button type="button" id="btnClearCountries" class="btn-secondary btn-sm">선택 해제</button>
+          </div>
+        </div>
+
+        <div id="countrySelector" class="country-selector-groups">
+          <!-- app.js에서 그룹별 국가 선택 그리드 렌더링 -->
         </div>
       </div>
-
-      <div id="compareProcessBox" class="process-box"></div>
 
       <div id="compareSummaryCards" class="cards-grid">
         <!-- 한국 대비 비교 요약 카드 -->
@@ -62,16 +194,40 @@
 
       <div class="charts-grid">
         <div class="panel-card">
-          <h3>취업률 · 실업률 · 임시직 비중 비교 (%)</h3>
+          <h3>
+            <span class="clickable-term" data-glossary-key="employment_rate">취업률</span> ·
+            <span class="clickable-term" data-glossary-key="unemployment_rate">실업률</span> ·
+            <span class="clickable-term" data-glossary-key="temp_employment_rate">임시직 비중</span> 비교 (%)
+          </h3>
           <div class="chart-wrap">
             <canvas id="compareRatesChart"></canvas>
           </div>
         </div>
         <div class="panel-card">
-          <h3>PPP 기준 연간 실질 최저임금 (USD)</h3>
+          <h3>
+            <span class="clickable-term" data-glossary-key="real_wage_ppp">PPP 기준 연간 실질 최저임금 (USD)</span>
+          </h3>
           <div class="chart-wrap">
             <canvas id="compareWageChart"></canvas>
           </div>
+        </div>
+      </div>
+
+      <div class="panel-card" style="margin-top: 22px;">
+        <div class="panel-header">
+          <div>
+            <h3>📈 최근 10년(2015 ~ 2025) 변화 추이</h3>
+            <p class="muted">선택한 국가들의 연도별 추세를 한국(굵은 녹색 선)과 함께 비교합니다.</p>
+          </div>
+          <select id="trendMetricSelect" class="select-input">
+            <option value="real_wage_ppp">PPP 실질 최저임금 추이 (USD)</option>
+            <option value="unemployment_rate">청년 실업률 추이 (%)</option>
+            <option value="employment_rate">청년 취업 비중 추이 (%)</option>
+            <option value="temp_employment_rate">청년 임시직 비중 추이 (%)</option>
+          </select>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="compareTrendChart"></canvas>
         </div>
       </div>
     </section>
@@ -92,17 +248,15 @@
               <option value="temp_employment_rate">청년 임시직 비중 낮은 순</option>
             </select>
             <label class="checkbox-inline">
-              <input type="checkbox" id="filterWhOnly" />
+              <input type="checkbox" id="filterWhOnly" checked />
               워홀/해외취업 주요국만 보기
             </label>
             <label class="checkbox-inline" title="체크하면 4대 지표가 모두 있는 국가끼리만 순위를 비교합니다">
-              <input type="checkbox" id="filterCompleteRankings" />
+              <input type="checkbox" id="filterCompleteRankings" checked />
               데이터 모두 있는 국가만 비교
             </label>
           </div>
         </div>
-
-        <div id="rankingProcessBox" class="process-box"></div>
 
         <div class="chart-wrap chart-tall">
           <canvas id="rankingBarChart"></canvas>
@@ -117,10 +271,10 @@
               <tr>
                 <th>순위</th>
                 <th>국가</th>
-                <th>청년 취업 비중 (%)</th>
-                <th>청년 실업률 (%)</th>
-                <th>PPP 실질 최저임금 (USD)</th>
-                <th>청년 임시직 비중 (%)</th>
+                <th><span class="clickable-term" data-glossary-key="employment_rate">청년 취업 비중 (%)</span></th>
+                <th><span class="clickable-term" data-glossary-key="unemployment_rate">청년 실업률 (%)</span></th>
+                <th><span class="clickable-term" data-glossary-key="real_wage_ppp">PPP 실질 최저임금 (USD)</span></th>
+                <th><span class="clickable-term" data-glossary-key="temp_employment_rate">청년 임시직 비중 (%)</span></th>
               </tr>
             </thead>
             <tbody id="rankingTableBody">
@@ -139,7 +293,10 @@
             <h2>내 커리어 성향 기반 최적 OECD 국가 추천</h2>
             <p class="muted">중요하게 생각하는 3가지 요소의 비중(가중치)을 조절하면 Python 백엔드가 정규화 점수를 계산해 TOP 5 국가를 추천합니다.</p>
           </div>
-          <button type="button" id="btnRunRecommend" class="btn-primary">맞춤 추천 계산</button>
+          <div class="preset-actions">
+            <button type="button" id="btnScoreFormula" class="btn-secondary">점수 산정 방식</button>
+            <button type="button" id="btnRunRecommend" class="btn-primary">맞춤 추천 계산</button>
+          </div>
         </div>
 
         <div class="sliders-grid">
@@ -154,7 +311,7 @@
 
           <div class="slider-box">
             <div class="slider-label">
-              <span>2. 물가 대비 실질 임금 (PPP)</span>
+              <span class="clickable-term" data-glossary-key="real_wage_ppp">2. 물가 대비 실질 임금 (PPP)</span>
               <strong id="valWeightWage">40</strong>
             </div>
             <input type="range" id="weightWage" min="0" max="100" value="40" />
@@ -163,7 +320,7 @@
 
           <div class="slider-box">
             <div class="slider-label">
-              <span>3. 고용 안정성 (정규직 비중)</span>
+              <span class="clickable-term" data-glossary-key="temp_employment_rate">3. 고용 안정성 (정규직 비중)</span>
               <strong id="valWeightStability">20</strong>
             </div>
             <input type="range" id="weightStability" min="0" max="100" value="20" />
@@ -171,8 +328,6 @@
           </div>
         </div>
       </div>
-
-      <div id="recommendProcessBox" class="process-box"></div>
 
       <div id="recommendTop5Cards" class="top5-grid">
         <!-- 추천 TOP 5 카드 -->
@@ -185,7 +340,78 @@
         </div>
       </div>
     </section>
+
+    <!-- ==================== 탭 4: 산업별·연령별 청년 일자리 탐색 ==================== -->
+    <section id="tab-sectors" class="tab-panel">
+      <div class="panel-card">
+        <div class="panel-header">
+          <div>
+            <h2>산업별 · 연령대별 청년 일자리 탐색 (2023~2025)</h2>
+            <p class="muted">관심 산업과 내 연령대를 선택하면 OECD 국가별 청년 취업 비중과 최근 3년 증감 추이를 확인할 수 있습니다.</p>
+          </div>
+          <div class="filter-controls">
+            <select id="sectorSelect" class="select-input">
+              <!-- app.js에서 채움 -->
+            </select>
+            <select id="sectorAgeSelect" class="select-input">
+              <option value="15-29">15~29세 전체</option>
+              <option value="20-24">20~24세 (워홀/사회초년)</option>
+              <option value="25-29">25~29세 (경력/본격취업)</option>
+              <option value="15-19">15~19세</option>
+            </select>
+            <select id="sectorSexSelect" class="select-input">
+              <option value="Total">전체 성별</option>
+              <option value="Male">남성</option>
+              <option value="Female">여성</option>
+            </select>
+            <label class="checkbox-inline">
+              <input type="checkbox" id="sectorWhOnly" checked />
+              워홀/해외취업 주요국만 보기
+            </label>
+          </div>
+        </div>
+
+        <div id="sectorHighlights" class="cards-grid" style="margin-bottom: 18px;"></div>
+
+        <div class="chart-wrap chart-tall">
+          <canvas id="sectorBarChart"></canvas>
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <h3>국가별 해당 산업 청년 고용 상세</h3>
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>순위</th>
+                <th>국가</th>
+                <th>해당 산업 비중 (%)</th>
+                <th>산업 취업자 수 (천 명)</th>
+                <th>전체 청년 취업자 (천 명)</th>
+                <th>2023→최신 증감률</th>
+              </tr>
+            </thead>
+            <tbody id="sectorTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
   </main>
+
+  <!-- 쉬운 용어 설명 모달 -->
+  <div id="glossaryModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-box" style="width: min(560px, 100%);">
+      <div class="modal-header">
+        <div>
+          <span class="brand-eyebrow" style="margin-bottom:4px;">쉬운 지표 해설</span>
+          <h3 id="glossaryTitle">지표 설명</h3>
+        </div>
+        <button type="button" id="btnCloseGlossaryModal" class="btn-secondary">닫기 ✕</button>
+      </div>
+      <div id="glossaryBody" class="modal-body"></div>
+    </div>
+  </div>
 
   <!-- 원자료 근거 확인 모달 -->
   <div id="rawModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
@@ -201,7 +427,7 @@
     </div>
   </div>
 
-  <aside id="logDrawer" class="log-drawer">
+  <aside id="logDrawer" class="log-drawer collapsed">
     <div class="log-drawer-header">
       <div>
         <strong>🔍 실시간 데이터 탐색 &amp; 계산 로그</strong>

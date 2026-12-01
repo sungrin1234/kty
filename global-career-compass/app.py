@@ -9,7 +9,9 @@ from data_loader import (
     check_data_files,
     compare_with_korea,
     get_country_raw_evidence,
+    get_country_trends,
     get_rankings,
+    get_sector_analysis,
     load_all_countries,
     recommend_countries,
 )
@@ -200,6 +202,49 @@ def api_raw_evidence(code: str):
         return jsonify({"error": str(exc)}), 404
     except Exception as exc:
         logger.error("[ERROR] GET /api/raw-evidence/%s 실패: %s\n%s", code, exc, traceback.format_exc())
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/api/sectors")
+def api_sectors():
+    sector = request.args.get("sector", "I. Accommodation and food service activities")
+    age = request.args.get("age", "15-29")
+    sex = request.args.get("sex", "Total")
+    wh_only = request.args.get("wh_only", "false").lower() == "true"
+    logger.info("[REQUEST] GET /api/sectors sector=%s age=%s sex=%s wh_only=%s", sector, age, sex, wh_only)
+
+    try:
+        result = get_sector_analysis(
+            sector_key=sector,
+            age_band=age,
+            sex=sex,
+            wh_only=wh_only,
+            data_dir=os.getenv("DATA_DIR", "data"),
+        )
+        logger.info("[RESPONSE] GET /api/sectors status=200 (total=%d)", result["total"])
+        return jsonify(result), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except Exception as exc:
+        logger.error("[ERROR] GET /api/sectors 실패: %s\n%s", exc, traceback.format_exc())
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/api/trends", methods=["POST"])
+def api_trends():
+    body = request.get_json(silent=True) or {}
+    codes = body.get("codes", [])
+    logger.info("[REQUEST] POST /api/trends codes=%s", codes)
+
+    if not isinstance(codes, list):
+        return jsonify({"error": "'codes'는 국가 코드 배열이어야 합니다."}), 400
+
+    try:
+        result = get_country_trends(codes, os.getenv("DATA_DIR", "data"))
+        logger.info("[RESPONSE] POST /api/trends status=200 (series=%d)", len(result["series"]))
+        return jsonify(result), 200
+    except Exception as exc:
+        logger.error("[ERROR] POST /api/trends 실패: %s\n%s", exc, traceback.format_exc())
         return jsonify({"error": str(exc)}), 500
 
 

@@ -4,11 +4,14 @@ const state = {
   countries: [],
   selectedCodes: new Set(PRESET_WH_5),
   lastLogSeq: 0,
+  lastTrends: null,
   charts: {
     compareRates: null,
     compareWage: null,
+    compareTrend: null,
     rankingBar: null,
     recommend: null,
+    sectorBar: null,
   },
 };
 
@@ -60,9 +63,98 @@ function logFront(message, isError = false) {
   appendUiLog(message, "front", isError ? "ERROR" : "INFO");
 }
 
+function setupDynamicCompassAndGlow() {
+  const compass = document.getElementById("heroCompass");
+  const needle = document.getElementById("compassNeedle");
+  let idleTimer = null;
+
+  if (needle) {
+    needle.classList.add("auto-seek");
+
+    document.addEventListener("mousemove", (e) => {
+      if (!compass) return;
+      const rect = compass.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const angle = Math.atan2(e.clientY - cy, e.clientX - cx) * (180 / Math.PI) + 90;
+
+      needle.classList.remove("auto-seek");
+      needle.style.transform = `rotate(${angle.toFixed(1)}deg)`;
+
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        needle.style.transform = "";
+        needle.classList.add("auto-seek");
+      }, 2500);
+    });
+
+    if (compass) {
+      compass.addEventListener("click", () => {
+        needle.classList.remove("auto-seek");
+        const spinAngle = Math.floor(Math.random() * 360) + 720;
+        needle.style.transform = `rotate(${spinAngle}deg)`;
+        setTimeout(() => {
+          needle.style.transform = "";
+          needle.classList.add("auto-seek");
+        }, 1200);
+      });
+    }
+  }
+
+  // 카드 마우스 스포트라이트 글로우
+  document.addEventListener("mousemove", (e) => {
+    const card = e.target.closest(".panel-card, .summary-card, .top5-card");
+    if (!card) return;
+    const rect = card.getBoundingClientRect();
+    card.style.setProperty("--mx", `${e.clientX - rect.left}px`);
+    card.style.setProperty("--my", `${e.clientY - rect.top}px`);
+  });
+}
+
+function spinCompassOnAction() {
+  const needle = document.getElementById("compassNeedle");
+  if (!needle) return;
+  needle.classList.remove("auto-seek");
+  const deg = 360 + Math.floor(Math.random() * 90 - 45);
+  needle.style.transform = `rotate(${deg}deg)`;
+  setTimeout(() => {
+    needle.style.transform = "";
+    needle.classList.add("auto-seek");
+  }, 900);
+}
+
+function moveTabGlider(activeBtn) {
+  const glider = document.getElementById("tabGlider");
+  if (!glider || !activeBtn) return;
+  glider.style.width = `${activeBtn.offsetWidth}px`;
+  glider.style.transform = `translateX(${activeBtn.offsetLeft}px)`;
+}
+
 function setupTabs() {
   const buttons = document.querySelectorAll(".tab-btn");
   const panels = document.querySelectorAll(".tab-panel");
+
+  const initialActive = document.querySelector(".tab-btn.active");
+  if (initialActive) {
+    requestAnimationFrame(() => moveTabGlider(initialActive));
+  }
+  window.addEventListener("resize", () => {
+    const current = document.querySelector(".tab-btn.active");
+    if (current) moveTabGlider(current);
+  });
+
+  const brandHomeLink = document.getElementById("brandHomeLink");
+  if (brandHomeLink) {
+    brandHomeLink.addEventListener("click", (e) => {
+      e.preventDefault();
+      const firstTabBtn = document.querySelector('.tab-btn[data-tab="tab-compare"]');
+      if (firstTabBtn) {
+        firstTabBtn.click();
+      }
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      logFront("[PAGE] 제목 클릭 -> 홈 화면(탭 1)으로 이동");
+    });
+  }
 
   buttons.forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -71,6 +163,8 @@ function setupTabs() {
       panels.forEach((p) => p.classList.remove("active"));
 
       btn.classList.add("active");
+      moveTabGlider(btn);
+      spinCompassOnAction();
       const targetPanel = document.getElementById(targetId);
       if (targetPanel) {
         targetPanel.classList.add("active");
@@ -80,11 +174,47 @@ function setupTabs() {
   });
 }
 
+function updateSelectedCountBadge() {
+  const badge = document.getElementById("selectedCountBadge");
+  if (badge) {
+    badge.textContent = `${state.selectedCodes.size}개국 선택됨`;
+  }
+}
+
+function renderCountryGroupHtml(title, list) {
+  if (!list.length) return "";
+  const cards = list
+    .map((c) => {
+      const checked = state.selectedCodes.has(c.code);
+      const classes = ["country-chip", checked ? "selected" : ""].filter(Boolean).join(" ");
+      const missingMark = c.has_all_metrics ? "" : " *";
+      return `
+        <label class="${classes}" data-code="${c.code}" title="${c.name_ko} (${c.name_en}) · ${c.has_all_metrics ? "4대 지표 모두 보유" : "일부 지표 데이터 없음"}">
+          <span class="country-chip-left">
+            <input type="checkbox" value="${c.code}" ${checked ? "checked" : ""} />
+            <span class="country-chip-name">${c.name_ko}${missingMark}</span>
+          </span>
+          <span class="country-chip-code">${c.code}</span>
+        </label>
+      `;
+    })
+    .join("");
+
+  return `
+    <div>
+      <div class="country-group-title">${title} (${list.length})</div>
+      <div class="country-grid">${cards}</div>
+    </div>
+  `;
+}
+
 function renderCountrySelector() {
   const container = document.getElementById("countrySelector");
   if (!container) return;
 
   const completeOnly = document.getElementById("filterCompleteCompare")?.checked || false;
+  const keyword = (document.getElementById("countrySearchInput")?.value || "").trim().toLowerCase();
+
   const nonKorea = state.countries.filter((c) => {
     if (c.is_korea) return false;
     if (completeOnly && !c.has_all_metrics) return false;
@@ -100,26 +230,28 @@ function renderCountrySelector() {
     }
   }
 
-  container.innerHTML = nonKorea
-    .map((c) => {
-      const checked = state.selectedCodes.has(c.code);
-      const classes = [
-        "country-chip",
-        checked ? "selected" : "",
-        c.is_wh_target ? "wh-target" : "",
-      ]
-        .filter(Boolean)
-        .join(" ");
-      const missingMark = c.has_all_metrics ? "" : " *";
+  const filtered = keyword
+    ? nonKorea.filter(
+        (c) =>
+          c.name_ko.toLowerCase().includes(keyword) ||
+          c.name_en.toLowerCase().includes(keyword) ||
+          c.code.toLowerCase().includes(keyword)
+      )
+    : nonKorea;
 
-      return `
-        <label class="${classes}" data-code="${c.code}" title="${c.has_all_metrics ? "4대 지표 모두 보유" : "일부 지표 데이터 없음"}">
-          <input type="checkbox" value="${c.code}" ${checked ? "checked" : ""} />
-          <span>${c.name_ko} (${c.code})${missingMark}</span>
-        </label>
-      `;
-    })
-    .join("");
+  const sortKo = (a, b) => a.name_ko.localeCompare(b.name_ko, "ko");
+  const whList = filtered.filter((c) => c.is_wh_target).sort(sortKo);
+  const otherList = filtered.filter((c) => !c.is_wh_target).sort(sortKo);
+
+  if (!whList.length && !otherList.length) {
+    container.innerHTML = `<p class="muted" style="padding:12px;">검색 조건에 맞는 국가가 없습니다.</p>`;
+  } else {
+    container.innerHTML =
+      renderCountryGroupHtml("🌟 워홀 · 해외취업 주요국", whList) +
+      renderCountryGroupHtml("🌍 기타 OECD 회원국 (가나다순)", otherList);
+  }
+
+  updateSelectedCountBadge();
 
   container.querySelectorAll('input[type="checkbox"]').forEach((checkbox) => {
     checkbox.addEventListener("change", (e) => {
@@ -132,6 +264,7 @@ function renderCountrySelector() {
         state.selectedCodes.delete(code);
         chip.classList.remove("selected");
       }
+      updateSelectedCountBadge();
     });
   });
 }
@@ -148,7 +281,29 @@ function setupControls() {
 
   const btnRunCompare = document.getElementById("btnRunCompare");
   if (btnRunCompare) {
-    btnRunCompare.addEventListener("click", runCompare);
+    btnRunCompare.addEventListener("click", () => runCompare(true));
+  }
+
+  const searchInput = document.getElementById("countrySearchInput");
+  if (searchInput) {
+    searchInput.addEventListener("input", renderCountrySelector);
+  }
+
+  const btnClearCountries = document.getElementById("btnClearCountries");
+  if (btnClearCountries) {
+    btnClearCountries.addEventListener("click", () => {
+      state.selectedCodes.clear();
+      renderCountrySelector();
+    });
+  }
+
+  const trendSelect = document.getElementById("trendMetricSelect");
+  if (trendSelect) {
+    trendSelect.addEventListener("change", () => {
+      if (state.lastTrends) {
+        renderTrendChart(state.lastTrends);
+      }
+    });
   }
 
   const filterCompleteCompare = document.getElementById("filterCompleteCompare");
@@ -176,9 +331,21 @@ function setupControls() {
     filterCompleteRankings.addEventListener("change", loadRankings);
   }
 
+  ["sectorSelect", "sectorAgeSelect", "sectorSexSelect", "sectorWhOnly"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.addEventListener("change", loadSectors);
+    }
+  });
+
   const btnRecommend = document.getElementById("btnRunRecommend");
   if (btnRecommend) {
     btnRecommend.addEventListener("click", runRecommend);
+  }
+
+  const btnScoreFormula = document.getElementById("btnScoreFormula");
+  if (btnScoreFormula) {
+    btnScoreFormula.addEventListener("click", openScoreFormulaModal);
   }
 
   const btnToggleLog = document.getElementById("btnToggleLog");
@@ -240,31 +407,32 @@ function formatVal(val, suffix = "") {
   return `${Number(val).toLocaleString()}${suffix}`;
 }
 
-function renderProcessSteps(containerId, steps) {
-  const box = document.getElementById(containerId);
-  if (!box) return;
-  if (!steps || steps.length === 0) {
-    box.innerHTML = "";
-    return;
-  }
+function animateCountUp(container) {
+  if (!container) return;
+  container.querySelectorAll("[data-count-target]").forEach((el) => {
+    const target = Number(el.dataset.countTarget);
+    if (Number.isNaN(target)) return;
+    const suffix = el.dataset.countSuffix || "";
+    const decimals = Number(el.dataset.countDecimals ?? 1);
+    const duration = 520;
+    const start = performance.now();
 
-  box.innerHTML = `
-    <details open>
-      <summary>🧭 자료 탐색 및 결론 도출 과정 (${steps.length}단계)</summary>
-      <div class="process-steps-list">
-        ${steps
-          .map(
-            (s) => `
-            <div class="process-step-item">
-              <div class="process-step-title">${s.step}</div>
-              <div>${s.detail}</div>
-            </div>
-          `
-          )
-          .join("")}
-      </div>
-    </details>
-  `;
+    function tick(now) {
+      const progress = Math.min((now - start) / duration, 1);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const current = target * eased;
+      el.textContent = `${current.toLocaleString(undefined, {
+        minimumFractionDigits: decimals,
+        maximumFractionDigits: decimals,
+      })}${suffix}`;
+      if (progress < 1) {
+        requestAnimationFrame(tick);
+      } else {
+        el.textContent = `${target.toLocaleString()}${suffix}`;
+      }
+    }
+    requestAnimationFrame(tick);
+  });
 }
 
 function renderCompareCards(korea, comparisons) {
@@ -273,7 +441,7 @@ function renderCompareCards(korea, comparisons) {
 
   const allItems = [korea, ...comparisons];
   container.innerHTML = allItems
-    .map((item) => {
+    .map((item, idx) => {
       const isKor = item.is_korea;
       const diff = item.diff_vs_korea || {};
       const badge = isKor
@@ -283,25 +451,25 @@ function renderCompareCards(korea, comparisons) {
         : "";
 
       return `
-        <div class="summary-card ${isKor ? "is-kor" : ""}">
+        <div class="summary-card ${isKor ? "is-kor" : ""}" style="--stagger: ${idx}">
           <div class="summary-card-head">
             <strong class="clickable-evidence" data-evidence-code="${item.code}" title="클릭해서 CSV 원자료 출처 확인">${item.name_ko} (${item.code})</strong>
             ${badge}
           </div>
           <div class="metric-row">
-            <span>청년 취업 비중</span>
+            <span class="clickable-term" data-glossary-key="employment_rate">청년 취업 비중</span>
             <span>${formatVal(item.employment_rate, "%")} ${isKor ? "" : formatDiff(diff.employment_rate, "%p", true)}</span>
           </div>
           <div class="metric-row">
-            <span>청년 실업률</span>
+            <span class="clickable-term" data-glossary-key="unemployment_rate">청년 실업률</span>
             <span>${formatVal(item.unemployment_rate, "%")} ${isKor ? "" : formatDiff(diff.unemployment_rate, "%p", false)}</span>
           </div>
           <div class="metric-row">
-            <span>PPP 실질 최저임금</span>
+            <span class="clickable-term" data-glossary-key="real_wage_ppp">PPP 실질 최저임금</span>
             <span>${formatVal(item.real_wage_ppp, " $")} ${isKor ? "" : formatDiff(diff.real_wage_ppp, "$", true)}</span>
           </div>
           <div class="metric-row">
-            <span>청년 임시직 비중</span>
+            <span class="clickable-term" data-glossary-key="temp_employment_rate">청년 임시직 비중</span>
             <span>${formatVal(item.temp_employment_rate, "%")} ${isKor ? "" : formatDiff(diff.temp_employment_rate, "%p", false)}</span>
           </div>
         </div>
@@ -325,23 +493,31 @@ function renderCompareCharts(korea, comparisons) {
           {
             label: "청년 취업 비중 (%)",
             data: items.map((c) => c.employment_rate),
-            backgroundColor: "rgba(37, 99, 235, 0.78)",
+            backgroundColor: "rgba(22, 101, 52, 0.84)",
+            borderRadius: 6,
           },
           {
             label: "청년 실업률 (%)",
             data: items.map((c) => c.unemployment_rate),
-            backgroundColor: "rgba(220, 38, 38, 0.78)",
+            backgroundColor: "rgba(185, 28, 28, 0.8)",
+            borderRadius: 6,
           },
           {
             label: "청년 임시직 비중 (%)",
             data: items.map((c) => c.temp_employment_rate),
-            backgroundColor: "rgba(245, 158, 11, 0.8)",
+            backgroundColor: "rgba(217, 119, 6, 0.84)",
+            borderRadius: 6,
           },
         ],
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        animation: {
+          duration: 750,
+          easing: "easeOutQuart",
+          delay: (ctx) => ctx.dataIndex * 55 + ctx.datasetIndex * 35,
+        },
         plugins: { legend: { position: "bottom" } },
         scales: { y: { beginAtZero: true, max: 100 } },
       },
@@ -360,14 +536,20 @@ function renderCompareCharts(korea, comparisons) {
             label: "PPP 기준 연간 실질 최저임금 (USD)",
             data: items.map((c) => c.real_wage_ppp),
             backgroundColor: items.map((c) =>
-              c.is_korea ? "rgba(29, 78, 216, 0.9)" : "rgba(16, 185, 129, 0.8)"
+              c.is_korea ? "rgba(22, 101, 52, 0.9)" : "rgba(15, 118, 110, 0.8)"
             ),
+            borderRadius: 8,
           },
         ],
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        animation: {
+          duration: 750,
+          easing: "easeOutQuart",
+          delay: (ctx) => ctx.dataIndex * 70,
+        },
         plugins: { legend: { position: "bottom" } },
         scales: { y: { beginAtZero: true } },
       },
@@ -375,7 +557,7 @@ function renderCompareCharts(korea, comparisons) {
   }
 }
 
-async function runCompare() {
+async function runCompare(shouldScroll = false) {
   const codes = Array.from(state.selectedCodes);
   if (codes.length === 0) {
     alert("비교할 국가를 1개 이상 선택해 주세요.");
@@ -391,9 +573,15 @@ async function runCompare() {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
 
-    renderProcessSteps("compareProcessBox", data.process_steps);
     renderCompareCards(data.korea, data.comparisons);
     renderCompareCharts(data.korea, data.comparisons);
+    await loadTrends(codes);
+    if (shouldScroll) {
+      document.getElementById("compareSummaryCards")?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    }
     logFront(
       `[COMPARE] 탭 1 한국 vs 선택 국가 비교 요청 및 차트 렌더링 완료 (선택 국가=${codes.join(",")})`
     );
@@ -403,17 +591,90 @@ async function runCompare() {
   }
 }
 
+const TREND_PALETTE = [
+  "#d97706",
+  "#0f766e",
+  "#b91c1c",
+  "#7c3aed",
+  "#0284c7",
+  "#be185d",
+  "#65a30d",
+];
+
+function renderTrendChart(trendData) {
+  const ctx = document.getElementById("compareTrendChart");
+  if (!ctx || !trendData) return;
+
+  const metric = document.getElementById("trendMetricSelect")?.value || "real_wage_ppp";
+  let colorIdx = 0;
+  const datasets = trendData.series.map((s) => {
+    const color = s.is_korea ? "#166534" : TREND_PALETTE[colorIdx++ % TREND_PALETTE.length];
+    return {
+      label: `${s.name_ko}(${s.code})`,
+      data: s[metric],
+      borderColor: color,
+      backgroundColor: color,
+      borderWidth: s.is_korea ? 3.5 : 2,
+      pointRadius: s.is_korea ? 4 : 3,
+      pointHoverRadius: 6,
+      tension: 0.28,
+      spanGaps: true,
+    };
+  });
+
+  if (state.charts.compareTrend) state.charts.compareTrend.destroy();
+  state.charts.compareTrend = new Chart(ctx, {
+    type: "line",
+    data: {
+      labels: trendData.years,
+      datasets,
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: "index", intersect: false },
+      plugins: { legend: { position: "bottom" } },
+      scales: {
+        y: { beginAtZero: false },
+      },
+    },
+  });
+}
+
+async function loadTrends(codes) {
+  try {
+    const res = await fetch("/api/trends", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ codes }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    state.lastTrends = data;
+    renderTrendChart(data);
+    logFront(`[TREND] 2015~2025 10년 추이 차트 렌더링 완료 (${data.series.length}개국)`);
+  } catch (err) {
+    logFront(`[ERROR] 10년 추이 로드 실패: ${err.message}`, true);
+  }
+}
+
 function renderRankingChart(data) {
   const ctx = document.getElementById("rankingBarChart");
   if (!ctx) return;
 
   const validRows = data.rankings.filter((r) => r[data.metric] !== null && r[data.metric] !== undefined);
-  const labels = validRows.map((r) => `${r.rank}. ${r.name_ko} (${r.code})`);
-  const values = validRows.map((r) => r[data.metric]);
-  const colors = validRows.map((r) => {
-    if (r.is_korea) return "rgba(29, 78, 216, 0.9)";
+  let chartRows = validRows.slice(0, 15);
+  const korRow = validRows.find((r) => r.is_korea);
+  if (korRow && !chartRows.some((r) => r.is_korea)) {
+    chartRows.push(korRow);
+  }
+
+  const labels = chartRows.map((r) => `${r.rank}. ${r.name_ko} (${r.code})`);
+  const values = chartRows.map((r) => r[data.metric]);
+  const colors = chartRows.map((r) => {
+    if (r.is_korea) return "rgba(22, 101, 52, 0.9)";
     if (r.is_wh_target) return "rgba(217, 119, 6, 0.85)";
-    return "rgba(148, 163, 184, 0.7)";
+    return "rgba(120, 113, 108, 0.65)";
   });
 
   if (state.charts.rankingBar) state.charts.rankingBar.destroy();
@@ -426,6 +687,7 @@ function renderRankingChart(data) {
           label: data.metric_label,
           data: values,
           backgroundColor: colors,
+          borderRadius: 6,
         },
       ],
     },
@@ -438,6 +700,12 @@ function renderRankingChart(data) {
       },
       scales: {
         x: { beginAtZero: true },
+        y: {
+          ticks: {
+            autoSkip: false,
+            font: { size: 12 },
+          },
+        },
       },
     },
   });
@@ -483,7 +751,6 @@ async function loadRankings() {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
 
-    renderProcessSteps("rankingProcessBox", data.process_steps);
     renderRankingChart(data);
     renderRankingTable(data);
     logFront(
@@ -500,14 +767,14 @@ function renderRecommendCards(data) {
   if (!container) return;
 
   const cardsHtml = data.top_countries
-    .map((c) => {
+    .map((c, idx) => {
       const rank1Cls = c.recommend_rank === 1 ? "rank-1" : "";
       const whTag = c.is_wh_target ? `<span class="tag tag-wh">워홀 주요국</span>` : "";
       return `
-        <div class="top5-card ${rank1Cls}">
+        <div class="top5-card ${rank1Cls}" style="--stagger: ${idx}">
           <span class="rank-badge">TOP ${c.recommend_rank}</span>
           <div><strong class="clickable-evidence" data-evidence-code="${c.code}" title="클릭해서 CSV 원자료 출처 확인">${c.name_ko} (${c.code})</strong> ${whTag}</div>
-          <div class="score-big">${c.scores.total}점</div>
+          <div class="score-big" data-count-target="${c.scores.total}" data-count-suffix="점" data-count-decimals="2">${c.scores.total}점</div>
           <div class="metric-row"><span>취업 여건</span><span>${c.scores.jobs}점</span></div>
           <div class="metric-row"><span>실질 임금</span><span>${c.scores.wage}점</span></div>
           <div class="metric-row"><span>고용 안정성</span><span>${c.scores.stability}점</span></div>
@@ -518,10 +785,10 @@ function renderRecommendCards(data) {
 
   const korHtml = data.korea
     ? `
-      <div class="top5-card" style="border: 2px dashed #1d4ed8; background: #eff6ff;">
-        <span class="rank-badge" style="background:#1d4ed8;">한국 기준 (${data.korea.recommend_rank}위 / ${data.evaluated_count}개국)</span>
+      <div class="top5-card" style="--stagger: 5; border: 2px dashed #166534; background: #ecfdf5;">
+        <span class="rank-badge" style="background:#166534;">한국 기준 (${data.korea.recommend_rank}위 / ${data.evaluated_count}개국)</span>
         <div><strong class="clickable-evidence" data-evidence-code="KOR" title="클릭해서 CSV 원자료 출처 확인">${data.korea.name_ko} (KOR)</strong></div>
-        <div class="score-big">${data.korea.scores.total}점</div>
+        <div class="score-big" data-count-target="${data.korea.scores.total}" data-count-suffix="점" data-count-decimals="2">${data.korea.scores.total}점</div>
         <div class="metric-row"><span>취업 여건</span><span>${data.korea.scores.jobs}점</span></div>
         <div class="metric-row"><span>실질 임금</span><span>${data.korea.scores.wage}점</span></div>
         <div class="metric-row"><span>고용 안정성</span><span>${data.korea.scores.stability}점</span></div>
@@ -530,6 +797,7 @@ function renderRecommendCards(data) {
     : "";
 
   container.innerHTML = cardsHtml + korHtml;
+  animateCountUp(container);
 }
 
 function renderRecommendChart(data) {
@@ -553,17 +821,23 @@ function renderRecommendChart(data) {
           data: items.map((c) => c.scores.total),
           backgroundColor: items.map((c) =>
             c.is_korea
-              ? "rgba(29, 78, 216, 0.85)"
+              ? "rgba(22, 101, 52, 0.9)"
               : c.recommend_rank === 1
-              ? "rgba(234, 179, 8, 0.9)"
-              : "rgba(37, 99, 235, 0.65)"
+              ? "rgba(217, 119, 6, 0.9)"
+              : "rgba(15, 118, 110, 0.72)"
           ),
+          borderRadius: 8,
         },
       ],
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      animation: {
+        duration: 750,
+        easing: "easeOutQuart",
+        delay: (ctx) => ctx.dataIndex * 70,
+      },
       plugins: { legend: { position: "bottom" } },
       scales: { y: { beginAtZero: true, max: 100 } },
     },
@@ -589,7 +863,6 @@ async function runRecommend() {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
 
-    renderProcessSteps("recommendProcessBox", data.process_steps);
     renderRecommendCards(data);
     renderRecommendChart(data);
     const top1 = data.top_countries[0] ? `${data.top_countries[0].name_ko}(${data.top_countries[0].code})` : "-";
@@ -602,10 +875,66 @@ async function runRecommend() {
   }
 }
 
+function setupAuthGate() {
+  const gate = document.getElementById("authGate");
+  const form = document.getElementById("authForm");
+  const input = document.getElementById("authPasswordInput");
+  const errorEl = document.getElementById("authErrorMsg");
+  const card = gate?.querySelector(".auth-card");
+  if (!gate || !form || !input) return;
+
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const val = input.value.trim();
+    if (val === "8520") {
+      if (errorEl) errorEl.textContent = "";
+      input.classList.remove("error");
+      gate.classList.add("unlocked");
+      spinCompassOnAction();
+      logFront("[PAGE] 접속 비밀번호 인증 완료");
+      setTimeout(() => {
+        gate.style.display = "none";
+      }, 700);
+    } else {
+      input.classList.add("error");
+      if (errorEl) errorEl.textContent = "비밀번호가 올바르지 않습니다. 다시 입력해 주세요.";
+      if (card) {
+        card.classList.remove("shake");
+        void card.offsetWidth;
+        card.classList.add("shake");
+      }
+      input.value = "";
+      input.focus();
+    }
+  });
+}
+
+function updateHeaderKpis(countries) {
+  const wageEl = document.getElementById("kpiTopWage");
+  const uneEl = document.getElementById("kpiLowUne");
+  if (!countries || countries.length === 0) return;
+
+  const topWage = [...countries]
+    .filter((c) => c.real_wage_ppp !== null && c.real_wage_ppp !== undefined)
+    .sort((a, b) => b.real_wage_ppp - a.real_wage_ppp)[0];
+  if (wageEl && topWage) {
+    wageEl.textContent = `${topWage.name_ko} $${Math.round(topWage.real_wage_ppp).toLocaleString()}`;
+  }
+
+  const lowUne = [...countries]
+    .filter((c) => c.unemployment_rate !== null && c.unemployment_rate !== undefined)
+    .sort((a, b) => a.unemployment_rate - b.unemployment_rate)[0];
+  if (uneEl && lowUne) {
+    uneEl.textContent = `${lowUne.name_ko} ${lowUne.unemployment_rate}%`;
+  }
+}
+
 async function initApp() {
+  setupAuthGate();
   logFront("[PAGE] 페이지 로드 시작 (Global Career Compass)");
   setupTabs();
   setupControls();
+  setupDynamicCompassAndGlow();
 
   const badge = document.getElementById("statusBadge");
   try {
@@ -617,12 +946,14 @@ async function initApp() {
     if (badge) {
       badge.textContent = `OECD ${data.total}개국 로드 완료`;
     }
+    updateHeaderKpis(state.countries);
     renderCountrySelector();
     logFront(`[INIT] 초기 OECD 국가 목록 로드 완료 (총 ${data.total}개국)`);
     await syncBackendLogs();
     await runCompare();
     await loadRankings();
     await runRecommend();
+    await loadSectors();
   } catch (err) {
     logFront(`[ERROR] 초기 국가 목록 로드 실패: ${err.message}`, true);
     if (badge) {
@@ -653,7 +984,30 @@ async function openRawEvidenceModal(code) {
     titleEl.textContent = `${s.name_ko} (${s.code} / ${s.name_en}) — 원자료 출처`;
     subEl.textContent = "아래 표는 data/ 폴더의 원본 CSV 파일에서 수정 없이 직접 읽어온 실제 행과 줄 번호입니다.";
 
-    bodyEl.innerHTML = data.sources
+    const topSectorsHtml =
+      data.top_sectors && data.top_sectors.length > 0
+        ? `
+          <div class="top-sectors-box">
+            <h4>🏭 이 국가 청년(15~29세) 주요 취업 산업 TOP 3 (${data.top_sectors[0].year}년)</h4>
+            <div class="top-sectors-pills">
+              ${data.top_sectors
+                .map(
+                  (sec, i) => `
+                  <div class="sector-pill-card">
+                    <strong>${i + 1}위 · ${sec.label_ko}</strong>
+                    <span class="muted">비중 ${sec.share_pct}% (${sec.employed_thousands.toLocaleString()}천 명)</span>
+                  </div>
+                `
+                )
+                .join("")}
+            </div>
+          </div>
+        `
+        : "";
+
+    bodyEl.innerHTML =
+      topSectorsHtml +
+      data.sources
       .map((src) => {
         if (!src.rows || src.rows.length === 0) {
           return `
@@ -702,7 +1056,117 @@ async function openRawEvidenceModal(code) {
   }
 }
 
+const GLOSSARY_DATA = {
+  real_wage_ppp: {
+    title: "PPP 기준 연간 실질 최저임금 (USD)",
+    summary: "환율이 아니라 '현지 실제 물가'를 반영해 비교한 진짜 구매력 기준 최저연봉입니다.",
+    detail:
+      "예를 들어 월급이 300만 원이라도 물가가 한국보다 2배 비싼 나라에서는 체감 생활 수준이 절반으로 줄어듭니다. PPP(구매력평가, Purchasing Power Parity)는 각 나라에서 같은 장바구니(생필품·식비 등)를 살 수 있는 구매력을 기준으로 달러 환산한 값입니다. 또한 '실질(Real)'은 물가 상승(인플레이션) 거품을 뺀 2025년 불변가격 기준을 뜻합니다.",
+    tip: "한국($28,581)보다 높은 나라는 최저임금을 받더라도 현지 물가 대비 실제로 더 여유로운 소비·저축이 가능하다는 의미입니다.",
+  },
+  employment_rate: {
+    title: "청년 취업 비중 (%)",
+    summary: "일할 의사가 있는 청년(경제활동인구, 15~29세) 중에서 실제로 일하고 있는 사람의 비율입니다.",
+    detail:
+      "OECD 원자료의 15~29세 취업자 수(EMP)를 경제활동인구(LF = 취업자 + 실업자)로 나눈 비율입니다. 구직 시장에 나온 청년 중 얼마나 많은 비율이 일자리를 잡았는지를 보여줍니다.",
+    tip: "수치가 높을수록 구직에 성공할 확률이 높고 노동 시장이 활발하다는 뜻입니다.",
+  },
+  unemployment_rate: {
+    title: "청년 실업률 (%)",
+    summary: "일자리를 구하려고 노력 중인 청년(15~29세) 중 아직 취업하지 못한 사람의 비율입니다.",
+    detail:
+      "OECD 원자료의 실업자 수(UNE)를 경제활동인구(LF)로 나눈 공식 실업률입니다. 아르바이트나 단기 일자리 없이 구직 활동 중인 청년 비율을 나타냅니다.",
+    tip: "수치가 낮을수록 청년 구직 경쟁이 덜 치열하고 취업 문턱이 낮습니다.",
+  },
+  temp_employment_rate: {
+    title: "청년 임시직 비중 (%)",
+    summary: "취업한 청년(15~24세) 중 계약직·단기직·비정규직 형태로 일하는 사람의 비율입니다.",
+    detail:
+      "근로 기간이 정해져 있거나 단기 계약(Temporary employment)으로 고용된 청년 임금근로자의 비율입니다. 워킹홀리데이처럼 단기 일자리를 구할 때는 오히려 진입 장벽이 낮을 수 있지만, 장기 정착·정규직 커리어를 원할 때는 고용 안정성을 보는 핵심 지표입니다.",
+    tip: "수치가 낮을수록 정규직 비중이 높고 고용 안정성이 탄탄한 나라입니다.",
+  },
+};
+
+function openGlossaryModal(key) {
+  const item = GLOSSARY_DATA[key];
+  const modal = document.getElementById("glossaryModal");
+  const titleEl = document.getElementById("glossaryTitle");
+  const bodyEl = document.getElementById("glossaryBody");
+  if (!item || !modal || !bodyEl) return;
+
+  titleEl.textContent = item.title;
+  bodyEl.innerHTML = `
+    <div class="glossary-summary">${item.summary}</div>
+    <div class="glossary-section">
+      <strong>쉽게 풀어서 설명하면?</strong>
+      <div>${item.detail}</div>
+    </div>
+    <div class="glossary-section">
+      <strong>구직자 해석 팁</strong>
+      <div>${item.tip}</div>
+    </div>
+  `;
+  modal.classList.remove("hidden");
+  logFront(`[GLOSSARY] 지표 해설 보기 -> ${item.title}`);
+}
+
+function openScoreFormulaModal() {
+  const modal = document.getElementById("glossaryModal");
+  const titleEl = document.getElementById("glossaryTitle");
+  const bodyEl = document.getElementById("glossaryBody");
+  if (!modal || !bodyEl) return;
+
+  const jobs = Number(document.getElementById("weightJobs")?.value ?? 40);
+  const wage = Number(document.getElementById("weightWage")?.value ?? 40);
+  const stability = Number(document.getElementById("weightStability")?.value ?? 20);
+  const sum = jobs + wage + stability || 1;
+  const pJobs = ((jobs / sum) * 100).toFixed(1);
+  const pWage = ((wage / sum) * 100).toFixed(1);
+  const pStab = ((stability / sum) * 100).toFixed(1);
+
+  titleEl.textContent = "맞춤 추천 점수 산정 방식 (100점 만점)";
+  bodyEl.innerHTML = `
+    <div class="glossary-summary">
+      단위가 다른 지표(% · USD)를 모두 0~100점으로 정규화한 뒤, 내가 정한 가중치 비율을 곱해 합산합니다.
+    </div>
+    <div class="glossary-section">
+      <strong>1단계 · 평가 대상 국가 선별 (28개국)</strong>
+      <div>4대 지표(청년 취업 비중, 실업률, PPP 실질 최저임금, 임시직 비중)가 모두 존재하는 OECD 국가만 공정하게 비교합니다.</div>
+    </div>
+    <div class="glossary-section">
+      <strong>2단계 · Min-Max 정규화 (0 ~ 100점 변환)</strong>
+      <div>각 지표에서 28개국 중 가장 불리한 나라를 <b>0점</b>, 가장 유리한 나라를 <b>100점</b>으로 환산합니다.</div>
+      <div style="margin-top:6px; font-size:0.86rem; color:var(--muted);">
+        • <b>취업 여건 점수</b> = (취업 비중↑ 점수 + 실업률↓ 역방향 점수) ÷ 2<br/>
+        • <b>실질 임금 점수</b> = PPP 실질 최저임금↑ 점수<br/>
+        • <b>고용 안정성 점수</b> = 청년 임시직 비중↓ 역방향 점수
+      </div>
+    </div>
+    <div class="glossary-section">
+      <strong>3단계 · 현재 내 가중치 적용 산식</strong>
+      <div class="calc-proof" style="margin-top:6px;">
+        종합 점수 = (${pJobs}% × 취업 여건) + (${pWage}% × 실질 임금) + (${pStab}% × 고용 안정성)
+      </div>
+    </div>
+  `;
+  modal.classList.remove("hidden");
+  logFront(`[GLOSSARY] 탭 3 점수 산정 방식 안내 열기 (현재 비율=${pJobs}%/${pWage}%/${pStab}%)`);
+}
+
 document.addEventListener("click", (e) => {
+  const termTarget = e.target.closest("[data-glossary-key]");
+  if (termTarget) {
+    e.stopPropagation();
+    openGlossaryModal(termTarget.dataset.glossaryKey);
+    return;
+  }
+
+  const glossaryModal = document.getElementById("glossaryModal");
+  if (glossaryModal && (e.target.id === "btnCloseGlossaryModal" || e.target === glossaryModal)) {
+    glossaryModal.classList.add("hidden");
+    return;
+  }
+
   const target = e.target.closest("[data-evidence-code]");
   if (target) {
     openRawEvidenceModal(target.dataset.evidenceCode);
@@ -715,3 +1179,164 @@ document.addEventListener("click", (e) => {
     modal.classList.add("hidden");
   }
 });
+
+function renderSectorHighlights(data) {
+  const container = document.getElementById("sectorHighlights");
+  if (!container) return;
+
+  const top1 = data.rankings[0];
+  const kor = data.rankings.find((r) => r.is_korea);
+  const fastest = [...data.rankings]
+    .filter((r) => r.trend_pct !== null)
+    .sort((a, b) => b.trend_pct - a.trend_pct)[0];
+
+  container.innerHTML = `
+    <div class="summary-card" style="--stagger:0">
+      <div class="summary-card-head">
+        <strong>🏆 해당 산업 비중 1위</strong>
+        <span class="tag tag-wh">${data.age_band}세</span>
+      </div>
+      <div style="font-size:1.15rem; font-weight:800; color:var(--primary);">
+        ${top1 ? `${top1.name_ko} (${top1.code}) · ${top1.share_pct}%` : "데이터 없음"}
+      </div>
+      <div class="muted" style="margin-top:4px;">${data.sector_label_ko}</div>
+    </div>
+    <div class="summary-card is-kor" style="--stagger:1">
+      <div class="summary-card-head">
+        <strong>🇰🇷 한국(KOR) 현황</strong>
+        <span class="tag tag-kor">${kor ? `${kor.rank}위 / ${data.total}개국` : "-"}</span>
+      </div>
+      <div style="font-size:1.15rem; font-weight:800;">
+        ${kor ? `${kor.share_pct}% (${kor.sector_employed_k.toLocaleString()}천 명)` : "데이터 없음"}
+      </div>
+      <div class="muted" style="margin-top:4px;">${kor && kor.trend_pct !== null ? `2023→${kor.year}: ${kor.trend_pct > 0 ? "+" : ""}${kor.trend_pct}%` : ""}</div>
+    </div>
+    <div class="summary-card" style="--stagger:2">
+      <div class="summary-card-head">
+        <strong>📈 3년 일자리 성장 1위</strong>
+        <span class="tag tag-wh">2023→최신</span>
+      </div>
+      <div style="font-size:1.15rem; font-weight:800; color:var(--good);">
+        ${fastest ? `${fastest.name_ko} (${fastest.code}) · ${fastest.trend_pct > 0 ? "+" : ""}${fastest.trend_pct}%` : "데이터 없음"}
+      </div>
+      <div class="muted" style="margin-top:4px;">청년 취업자 수 증가율 기준</div>
+    </div>
+  `;
+}
+
+function renderSectorChart(data) {
+  const ctx = document.getElementById("sectorBarChart");
+  if (!ctx) return;
+
+  let chartRows = data.rankings.slice(0, 20);
+  const korRow = data.rankings.find((r) => r.is_korea);
+  if (korRow && !chartRows.some((r) => r.is_korea)) {
+    chartRows.push(korRow);
+  }
+
+  const labels = chartRows.map((r) => `${r.rank}. ${r.name_ko} (${r.code})`);
+  const values = chartRows.map((r) => r.share_pct);
+  const colors = chartRows.map((r) => {
+    if (r.is_korea) return "rgba(22, 101, 52, 0.9)";
+    if (r.is_wh_target) return "rgba(217, 119, 6, 0.85)";
+    return "rgba(120, 113, 108, 0.65)";
+  });
+
+  if (state.charts.sectorBar) state.charts.sectorBar.destroy();
+  state.charts.sectorBar = new Chart(ctx, {
+    type: "bar",
+    data: {
+      labels,
+      datasets: [
+        {
+          label: `${data.sector_label_ko} 비중 (%)`,
+          data: values,
+          backgroundColor: colors,
+          borderRadius: 6,
+        },
+      ],
+    },
+    options: {
+      indexAxis: "y",
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { beginAtZero: true },
+        y: {
+          ticks: {
+            autoSkip: false,
+            font: { size: 12 },
+          },
+        },
+      },
+    },
+  });
+}
+
+function renderSectorTable(data) {
+  const tbody = document.getElementById("sectorTableBody");
+  if (!tbody) return;
+
+  tbody.innerHTML = data.rankings
+    .map((r) => {
+      const rowCls = r.is_korea ? "row-kor" : r.is_wh_target ? "row-wh" : "";
+      const tags = [];
+      if (r.is_korea) tags.push(`<span class="tag tag-kor">기준국</span>`);
+      if (r.is_wh_target) tags.push(`<span class="tag tag-wh">워홀 주요국</span>`);
+
+      let trendHtml = `<span class="muted">-</span>`;
+      if (r.trend_pct !== null && r.trend_pct !== undefined) {
+        const sign = r.trend_pct > 0 ? "+" : "";
+        const cls = r.trend_pct >= 0 ? "diff-good" : "diff-bad";
+        trendHtml = `<span class="${cls}">${sign}${r.trend_pct}%</span>`;
+      }
+
+      return `
+        <tr class="${rowCls}">
+          <td>${r.rank}</td>
+          <td><span class="clickable-evidence" data-evidence-code="${r.code}" title="클릭해서 CSV 원자료 출처 확인">${r.name_ko} (${r.code})</span> ${tags.join("")}</td>
+          <td><strong>${r.share_pct}%</strong></td>
+          <td>${r.sector_employed_k.toLocaleString()}</td>
+          <td>${r.total_employed_k.toLocaleString()}</td>
+          <td>${trendHtml}</td>
+        </tr>
+      `;
+    })
+    .join("");
+}
+
+async function loadSectors() {
+  const sectorEl = document.getElementById("sectorSelect");
+  const ageEl = document.getElementById("sectorAgeSelect");
+  const sexEl = document.getElementById("sectorSexSelect");
+  const whEl = document.getElementById("sectorWhOnly");
+
+  const sector = sectorEl && sectorEl.value ? sectorEl.value : "I. Accommodation and food service activities";
+  const age = ageEl ? ageEl.value : "15-29";
+  const sex = sexEl ? sexEl.value : "Total";
+  const whOnly = whEl ? whEl.checked : false;
+
+  try {
+    const res = await fetch(
+      `/api/sectors?sector=${encodeURIComponent(sector)}&age=${encodeURIComponent(age)}&sex=${encodeURIComponent(sex)}&wh_only=${whOnly}`
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+
+    if (sectorEl && sectorEl.options.length === 0 && data.sector_options) {
+      sectorEl.innerHTML = data.sector_options
+        .map((opt) => `<option value="${opt.key}">${opt.label_ko}</option>`)
+        .join("");
+      sectorEl.value = data.sector_key;
+    }
+
+    renderSectorHighlights(data);
+    renderSectorChart(data);
+    renderSectorTable(data);
+    logFront(`[SECTOR] 탭 4 산업별(${data.sector_label_ko}, ${age}세) 분석 완료 (${data.total}개국)`);
+    await syncBackendLogs();
+  } catch (err) {
+    logFront(`[ERROR] 탭 4 산업별 분석 실패: ${err.message}`, true);
+  }
+}
