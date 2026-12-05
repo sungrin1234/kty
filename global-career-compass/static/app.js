@@ -1,5 +1,22 @@
 const PRESET_WH_5 = ["AUS", "CAN", "JPN", "DEU", "GBR"];
 
+const ISO3_TO_ISO2 = {
+  AUS: "au", AUT: "at", BEL: "be", BGR: "bg", BRA: "br", CAN: "ca",
+  CHE: "ch", CHL: "cl", COL: "co", CRI: "cr", CZE: "cz", DEU: "de",
+  DNK: "dk", ESP: "es", EST: "ee", FIN: "fi", FRA: "fr", GBR: "gb",
+  GRC: "gr", HRV: "hr", HUN: "hu", IRL: "ie", ISL: "is", ISR: "il",
+  ITA: "it", JPN: "jp", KOR: "kr", LTU: "lt", LUX: "lu", LVA: "lv",
+  MEX: "mx", NLD: "nl", NOR: "no", NZL: "nz", POL: "pl", PRT: "pt",
+  ROU: "ro", SVK: "sk", SVN: "si", SWE: "se", TUR: "tr", USA: "us",
+  ZAF: "za",
+};
+
+function flagHtml(code) {
+  const iso2 = ISO3_TO_ISO2[String(code || "").toUpperCase()];
+  if (!iso2) return "";
+  return `<img class="country-flag" src="https://flagcdn.com/w40/${iso2}.png" alt="${code}" loading="lazy" onerror="this.style.display='none'" />`;
+}
+
 const state = {
   countries: [],
   selectedCodes: new Set(PRESET_WH_5),
@@ -183,7 +200,7 @@ function renderCountryGroupHtml(title, list) {
         <label class="${classes}" data-code="${c.code}" title="${c.name_ko} (${c.name_en}) · ${c.has_all_metrics ? "4대 지표 모두 보유" : "일부 지표 데이터 없음"}">
           <span class="country-chip-left">
             <input type="checkbox" value="${c.code}" ${checked ? "checked" : ""} />
-            <span class="country-chip-name">${c.name_ko}${missingMark}</span>
+            ${flagHtml(c.code)}<span class="country-chip-name">${c.name_ko}${missingMark}</span>
           </span>
           <span class="country-chip-code">${c.code}</span>
         </label>
@@ -459,7 +476,7 @@ function renderCompareCards(korea, comparisons) {
       return `
         <div class="summary-card ${isKor ? "is-kor" : ""}" style="--stagger: ${idx}">
           <div class="summary-card-head">
-            <strong class="clickable-evidence" data-evidence-code="${item.code}" title="클릭해서 CSV 원자료 출처 확인">${item.name_ko} (${item.code})</strong>
+            <strong class="clickable-evidence" data-evidence-code="${item.code}" title="클릭해서 CSV 원자료 출처 확인">${flagHtml(item.code)}${item.name_ko} (${item.code})</strong>
             ${badge}
           </div>
           <div class="metric-row">
@@ -852,7 +869,7 @@ async function submitSurveyRecommend() {
             <span class="rank-badge" style="background:#ca8a04; margin-bottom:4px;">🏆 맞춤 1위 추천 국가</span>
             <h3 class="spotlight-country-name">
               <span class="clickable-evidence" data-evidence-code="${top1.code}" title="클릭해서 CSV 원자료 출처 확인">
-                ${top1.name_ko} (${top1.code})
+                ${flagHtml(top1.code)}${top1.name_ko} (${top1.code})
               </span>
             </h3>
           </div>
@@ -967,7 +984,7 @@ function renderRankingTable(data) {
       return `
         <tr class="${rowCls}">
           <td>${r.rank ?? "-"}</td>
-          <td><span class="clickable-evidence" data-evidence-code="${r.code}" title="클릭해서 CSV 원자료 출처 확인">${r.name_ko} (${r.code})</span> ${tags.join("")}</td>
+          <td><span class="clickable-evidence" data-evidence-code="${r.code}" title="클릭해서 CSV 원자료 출처 확인">${flagHtml(r.code)}${r.name_ko} (${r.code})</span> ${tags.join("")}</td>
           <td>${formatVal(r.employment_rate, "%")}</td>
           <td>${formatVal(r.unemployment_rate, "%")}</td>
           <td>${formatVal(r.real_wage_ppp, " $")}</td>
@@ -1015,7 +1032,7 @@ function renderRecommendCards(data) {
       return `
         <div class="top5-card ${rank1Cls}" style="--stagger: ${idx}">
           <span class="rank-badge">TOP ${c.recommend_rank}</span>
-          <div><strong class="clickable-evidence" data-evidence-code="${c.code}" title="클릭해서 CSV 원자료 출처 확인">${c.name_ko} (${c.code})</strong> ${whTag}</div>
+          <div><strong class="clickable-evidence" data-evidence-code="${c.code}" title="클릭해서 CSV 원자료 출처 확인">${flagHtml(c.code)}${c.name_ko} (${c.code})</strong> ${whTag}</div>
           <div class="score-big" data-count-target="${c.scores.total}" data-count-suffix="점" data-count-decimals="2">${c.scores.total}점</div>
           <div class="metric-row"><span>취업 여건</span><span>${c.scores.jobs}점</span></div>
           <div class="metric-row"><span>실질 임금</span><span>${c.scores.wage}점</span></div>
@@ -1029,7 +1046,7 @@ function renderRecommendCards(data) {
     ? `
       <div class="top5-card" style="--stagger: 5; border: 2px dashed #166534; background: #ecfdf5;">
         <span class="rank-badge" style="background:#166534;">한국 기준 (${data.korea.recommend_rank}위 / ${data.evaluated_count}개국)</span>
-        <div><strong class="clickable-evidence" data-evidence-code="KOR" title="클릭해서 CSV 원자료 출처 확인">${data.korea.name_ko} (KOR)</strong></div>
+        <div><strong class="clickable-evidence" data-evidence-code="KOR" title="클릭해서 CSV 원자료 출처 확인">${flagHtml("KOR")}${data.korea.name_ko} (KOR)</strong></div>
         <div class="score-big" data-count-target="${data.korea.scores.total}" data-count-suffix="점" data-count-decimals="2">${data.korea.scores.total}점</div>
         <div class="metric-row"><span>취업 여건</span><span>${data.korea.scores.jobs}점</span></div>
         <div class="metric-row"><span>실질 임금</span><span>${data.korea.scores.wage}점</span></div>
@@ -1223,7 +1240,7 @@ async function openRawEvidenceModal(code) {
     const data = await res.json();
     const s = data.summary;
 
-    titleEl.textContent = `${s.name_ko} (${s.code} / ${s.name_en}) — 원자료 출처`;
+    titleEl.innerHTML = `${flagHtml(s.code)}${s.name_ko} (${s.code} / ${s.name_en}) — 원자료 출처`;
     subEl.textContent = "아래 표는 data/ 폴더의 원본 CSV 파일에서 수정 없이 직접 읽어온 실제 행과 줄 번호입니다.";
 
     const topSectorsHtml =
@@ -1579,7 +1596,7 @@ function renderSectorTable(data) {
       return `
         <tr class="${rowCls}">
           <td>${r.rank}</td>
-          <td><span class="clickable-evidence" data-evidence-code="${r.code}" title="클릭해서 CSV 원자료 출처 확인">${r.name_ko} (${r.code})</span> ${tags.join("")}</td>
+          <td><span class="clickable-evidence" data-evidence-code="${r.code}" title="클릭해서 CSV 원자료 출처 확인">${flagHtml(r.code)}${r.name_ko} (${r.code})</span> ${tags.join("")}</td>
           <td><strong>${r.share_pct}%</strong></td>
           <td>${r.sector_employed_k.toLocaleString()}</td>
           <td>${r.total_employed_k.toLocaleString()}</td>
